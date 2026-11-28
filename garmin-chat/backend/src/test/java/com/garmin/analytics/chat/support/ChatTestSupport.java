@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.garmin.analytics.chat.ai.ChatCompletion;
 import com.garmin.analytics.chat.ai.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.ChatModelTurnAdvisor;
-import com.garmin.analytics.chat.ai.impl.GarminChatConversationSpringAiImpl;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.ai.routing.GarminRequestRouter;
@@ -87,10 +86,8 @@ public final class ChatTestSupport {
         new RoutingDecisionValidator(), analytics, JSON);
     var workflow = new GarminAnalysisWorkflow(ChatClient.builder(model), prompts, analytics, budget,
         modelTurn, completion);
-    var conversation = new GarminChatConversationSpringAiImpl(prompts, analytics,
-        budget, router, workflow, completion);
     return new GarminChatServiceImpl(new ChatRequestExecutor(new ChatExecutionProperties(timeout)),
-        conversation);
+        prompts, analytics, budget, router, workflow, completion);
   }
 
   public static ChatModel model(String arguments, Function<Prompt, ChatResponse> answer) {

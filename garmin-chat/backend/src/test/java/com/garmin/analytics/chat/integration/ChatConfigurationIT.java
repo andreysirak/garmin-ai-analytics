@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.garmin.analytics.chat.GarminChatApplication;
 import com.garmin.analytics.chat.ai.ChatModelAvailability;
-import com.garmin.analytics.chat.ai.GarminChatConversation;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.analytics.GarminAnalyticsService;
 import com.garmin.analytics.chat.config.ChatExecutionProperties;
@@ -13,6 +12,7 @@ import com.garmin.analytics.chat.controller.ChatExceptionHandler;
 import com.garmin.analytics.chat.controller.GarminChatController;
 import com.garmin.analytics.chat.repository.DailySummaryRepository;
 import com.garmin.analytics.chat.service.GarminChatService;
+import com.garmin.analytics.chat.service.impl.GarminChatServiceImpl;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -38,7 +38,7 @@ class ChatConfigurationIT {
       assertThat(context).hasSingleBean(GarminChatController.class);
       assertThat(context).hasSingleBean(ChatExceptionHandler.class);
       assertThat(context).hasSingleBean(GarminChatService.class);
-      assertThat(context).hasSingleBean(GarminChatConversation.class);
+      assertThat(context).hasSingleBean(GarminChatServiceImpl.class);
       assertThat(context).hasSingleBean(ChatModel.class);
       assertThat(context).hasSingleBean(ChatClient.Builder.class);
       assertThat(context).hasSingleBean(ChatModelAvailability.class);
