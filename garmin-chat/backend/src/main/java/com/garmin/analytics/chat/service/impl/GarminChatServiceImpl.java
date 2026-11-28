@@ -1,12 +1,12 @@
 package com.garmin.analytics.chat.service.impl;
 
 import com.garmin.analytics.chat.ai.ChatCompletion;
-import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
-import com.garmin.analytics.chat.ai.prompt.PromptBudget;
-import com.garmin.analytics.chat.ai.routing.GarminRequestRouter;
+import com.garmin.analytics.chat.ai.EvidenceExplanation;
+import com.garmin.analytics.chat.ai.routing.QuestionRouter;
 import com.garmin.analytics.chat.ai.routing.RoutingDecision;
-import com.garmin.analytics.chat.ai.tool.GarminAnalysisWorkflow;
-import com.garmin.analytics.chat.analytics.GarminAnalyticsService;
+import com.garmin.analytics.chat.analytics.AnalysisDispatcher;
+import com.garmin.analytics.chat.analytics.AnalysisRequest;
+import com.garmin.analytics.chat.analytics.AnalysisResult;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.execution.ChatDeadline;
 import com.garmin.analytics.chat.execution.ChatRequestExecutor;
@@ -18,22 +18,17 @@ import org.springframework.stereotype.Service;
 public class GarminChatServiceImpl implements GarminChatService {
 
   private final ChatRequestExecutor requests;
-  private final GarminChatPromptFactory prompts;
-  private final GarminAnalyticsService analytics;
-  private final PromptBudget budget;
-  private final GarminRequestRouter router;
-  private final GarminAnalysisWorkflow workflow;
+  private final QuestionRouter router;
+  private final AnalysisDispatcher analytics;
+  private final EvidenceExplanation explanation;
   private final ChatCompletion completion;
 
-  public GarminChatServiceImpl(ChatRequestExecutor requests, GarminChatPromptFactory prompts,
-      GarminAnalyticsService analytics, PromptBudget budget, GarminRequestRouter router,
-      GarminAnalysisWorkflow workflow, ChatCompletion completion) {
+  public GarminChatServiceImpl(ChatRequestExecutor requests, QuestionRouter router,
+      AnalysisDispatcher analytics, EvidenceExplanation explanation, ChatCompletion completion) {
     this.requests = requests;
-    this.prompts = prompts;
-    this.analytics = analytics;
-    this.budget = budget;
     this.router = router;
-    this.workflow = workflow;
+    this.analytics = analytics;
+    this.explanation = explanation;
     this.completion = completion;
   }
 
@@ -43,15 +38,9 @@ public class GarminChatServiceImpl implements GarminChatService {
   }
 
   private ChatAnswer answerWithinDeadline(String question, ChatDeadline deadline) {
-    var referenceDate = analytics.referenceDate();
-    var prompt = prompts.routing(question, referenceDate);
-    if (!budget.fits(prompt)) {
-      return completion.contextLimit();
-    }
     RoutingDecision decision;
     try {
-      deadline.check();
-      decision = router.route(prompt, referenceDate, deadline);
+      decision = router.route(question, deadline);
     } catch (InvalidAnalyticsRequest rejected) {
       return completion.failed(rejected.getMessage(), null);
     } catch (RuntimeException failure) {
@@ -61,8 +50,25 @@ public class GarminChatServiceImpl implements GarminChatService {
     return switch (decision) {
       case RoutingDecision.Clarify clarify -> completion.clarify(clarify.question());
       case RoutingDecision.Unsupported unsupported -> completion.unsupported(unsupported.reason());
-      case RoutingDecision.Analyze analyze ->
-          workflow.analyze(question, referenceDate, analyze.selection(), deadline);
+      case RoutingDecision.Analyze analyze -> analyze(question, analyze.request(), deadline);
     };
+  }
+
+  private ChatAnswer analyze(String question, AnalysisRequest request, ChatDeadline deadline) {
+    AnalysisResult<?> result = null;
+    try {
+      deadline.check();
+      result = analytics.execute(request);
+      deadline.check();
+      if (result.noDataMessage() != null) {
+        return completion.noData(result);
+      }
+      return explanation.explain(question, result, deadline);
+    } catch (InvalidAnalyticsRequest rejected) {
+      return completion.failed(rejected.getMessage(), result);
+    } catch (RuntimeException failure) {
+      completion.executionFailed(result != null);
+      throw failure;
+    }
   }
 }

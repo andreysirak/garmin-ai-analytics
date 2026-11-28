@@ -4,13 +4,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.garmin.analytics.chat.ai.ChatCompletion;
 import com.garmin.analytics.chat.ai.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.ChatModelTurnAdvisor;
+import com.garmin.analytics.chat.ai.EvidenceExplanation;
 import com.garmin.analytics.chat.ai.SpringAiChatTurns;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.ai.routing.GarminRequestRouter;
 import com.garmin.analytics.chat.ai.routing.RoutingDecisionValidator;
-import com.garmin.analytics.chat.ai.tool.GarminAnalysisWorkflow;
-import com.garmin.analytics.chat.analytics.impl.GarminAnalyticsServiceImpl;
+import com.garmin.analytics.chat.analytics.AnalysisDispatcher;
+import com.garmin.analytics.chat.analytics.garmin.GarminScalarAggregation;
 import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
@@ -59,9 +60,9 @@ public final class ChatTestSupport {
 
   private ChatTestSupport() {}
 
-  public static GarminAnalyticsServiceImpl analytics(DailySummaryRepository repository,
+  public static GarminScalarAggregation analytics(DailySummaryRepository repository,
       GarminChatProperties properties, Clock clock) {
-    return new GarminAnalyticsServiceImpl(repository, properties, clock, new ChatDiagnostics(JSON));
+    return new GarminScalarAggregation(repository, properties, clock, new ChatDiagnostics(JSON));
   }
 
   public static GarminChatService service(DailySummaryRepository repository, ChatModel model)
@@ -84,10 +85,10 @@ public final class ChatTestSupport {
     var turns = new SpringAiChatTurns(ChatClient.builder(model), modelTurn);
     var completion = new ChatCompletion();
     var router = new GarminRequestRouter(turns, availability,
-        new RoutingDecisionValidator(), analytics, JSON);
-    var workflow = new GarminAnalysisWorkflow(turns, prompts, analytics, budget, completion);
+        new RoutingDecisionValidator(), analytics, prompts, budget, JSON);
+    var explanation = new EvidenceExplanation(turns, prompts, budget, completion);
     return new GarminChatServiceImpl(new ChatRequestExecutor(new ChatExecutionProperties(timeout)),
-        prompts, analytics, budget, router, workflow, completion);
+        router, new AnalysisDispatcher(List.of(analytics)), explanation, completion);
   }
 
   public static ChatModel model(String arguments, Function<Prompt, ChatResponse> answer) {

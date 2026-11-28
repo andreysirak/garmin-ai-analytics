@@ -8,27 +8,38 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.garmin.analytics.chat.ai.ChatCompletion;
 import com.garmin.analytics.chat.ai.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.ChatModelTurnAdvisor;
+import com.garmin.analytics.chat.ai.EvidenceExplanation;
 import com.garmin.analytics.chat.ai.SpringAiChatTurns;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
+import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.ai.routing.GarminRequestRouter;
 import com.garmin.analytics.chat.ai.routing.RoutingDecision;
 import com.garmin.analytics.chat.ai.routing.RoutingDecisionValidator;
+import com.garmin.analytics.chat.analytics.AnalysisDispatcher;
+import com.garmin.analytics.chat.analytics.AnalysisEvidence;
+import com.garmin.analytics.chat.analytics.AnalysisHandler;
+import com.garmin.analytics.chat.analytics.AnalysisRequest;
+import com.garmin.analytics.chat.analytics.AnalysisResult;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
-import com.garmin.analytics.chat.analytics.impl.GarminAnalyticsServiceImpl;
+import com.garmin.analytics.chat.analytics.garmin.GarminScalarAggregation;
 import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
 import com.garmin.analytics.chat.execution.ChatRequestExecutor;
 import com.garmin.analytics.chat.model.QueryEvidence;
+import com.garmin.analytics.chat.model.QueryIntent;
 import com.garmin.analytics.chat.repository.DailySummaryRepository;
+import com.garmin.analytics.chat.service.impl.GarminChatServiceImpl;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
@@ -90,35 +101,87 @@ class ProductionEvaluationContractIT {
   void productionRouterUsesAdvisorParserCalendarAndCatalogWithoutReadingData() {
     var repository = mock(DailySummaryRepository.class);
     var diagnostics = new ChatDiagnostics(JSON);
-    var analytics = new GarminAnalyticsServiceImpl(repository, PROPERTIES, Clock.systemUTC(), diagnostics);
+    var clock = Clock.fixed(REFERENCE.atStartOfDay(PROPERTIES.timezone()).toInstant(),
+        ZoneOffset.UTC);
+    var analytics = new GarminScalarAggregation(repository, PROPERTIES, clock, diagnostics);
     String rolling = """
         {"route":"ANALYZE","selection":{"metrics":["totalSteps"],"aggregation":"SUM",
          "period":{"type":"LAST_N_DAYS","days":7}}}
         """;
     var analysis = (RoutingDecision.Analyze) route(rolling, analytics, diagnostics);
-    var selection = analysis.selection();
-    var range = analytics.validateRequest(selection.metrics(), selection.aggregation(), selection.period(), REFERENCE).range();
+    assertThat(analysis.request()).isInstanceOf(QueryIntent.class);
+    var range = ((QueryIntent) analysis.request()).range();
     assertThat(range.startDate()).isEqualTo(LocalDate.of(2026, 11, 12));
     assertThat(range.endDate()).isEqualTo(LocalDate.of(2026, 11, 18));
     for (String invalid : List.of("{\"route\":\"CLARIFY\",\"route\":\"ANALYZE\"}",
         "{\"route\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":42}",
         "{\"route\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":false}",
-        rolling.replace("totalSteps", "restingHeartRate"), rolling.replace("days\":7", "days\":32"))) {
+        rolling.replace("totalSteps", "restingHeartRate"), rolling.replace("days\":7", "days\":32"),
+        rolling.replace("ANALYZE", "TREND"),
+        rolling.replace("\"metrics\":", "\"operation\":\"TREND\",\"metrics\":"),
+        rolling.replace("\"metrics\":", "\"@class\":\"TrendRequest\",\"metrics\":"),
+        rolling.replace("\"metrics\":", "\"profileId\":987,\"metrics\":"))) {
       assertThatThrownBy(() -> route(invalid, analytics, diagnostics))
           .isInstanceOf(InvalidAnalyticsRequest.class);
     }
     verifyNoInteractions(repository);
   }
 
-  private RoutingDecision route(String text, GarminAnalyticsServiceImpl analytics, ChatDiagnostics diagnostics) {
-    ChatModel model = prompt -> new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
+  @Test
+  void serviceDispatchesAnotherTypedRequestAndExplainsItsOwnEvidenceShape() {
+    var request = new ExampleRequest("verified");
+    var handler = new AnalysisHandler<ExampleRequest>() {
+      @Override
+      public Class<ExampleRequest> requestType() {
+        return ExampleRequest.class;
+      }
+
+      @Override
+      public AnalysisResult<ExampleEvidence> execute(ExampleRequest input) {
+        assertThat(input).isSameAs(request);
+        return new AnalysisResult<>(new ExampleEvidence(input.fact()), null, null);
+      }
+    };
+    ChatModel model = prompt -> {
+      assertThat(prompt.getInstructions().getLast().getText())
+          .isEqualTo("Verified Garmin evidence (JSON):\n{\"fact\":\"verified\"}");
+      return response("Verified.");
+    };
     var turns = new SpringAiChatTurns(ChatClient.builder(model),
+        new ChatModelTurnAdvisor(PROPERTIES, new ChatDiagnostics(JSON)));
+    var completion = new ChatCompletion();
+    var service = new GarminChatServiceImpl(executor(),
+        (question, deadline) -> new RoutingDecision.Analyze(request),
+        new AnalysisDispatcher(List.of(handler)),
+        new EvidenceExplanation(turns, prompts, new PromptBudget(PROPERTIES), completion),
+        completion);
+
+    var answer = service.answer("Test another evidence shape");
+    assertThat(answer.answer()).isEqualTo("Verified.");
+    assertThat(answer.startDate()).isNull();
+    assertThat(answer.endDate()).isNull();
+  }
+
+  private RoutingDecision route(String text, GarminScalarAggregation analytics,
+      ChatDiagnostics diagnostics) {
+    var turns = new SpringAiChatTurns(ChatClient.builder(prompt -> response(text)),
         new ChatModelTurnAdvisor(PROPERTIES, diagnostics));
     var router = new GarminRequestRouter(turns, () -> ChatModelAvailability.Status.AVAILABLE,
-        new RoutingDecisionValidator(), analytics, JSON);
-    var executor = new ChatRequestExecutor(new ChatExecutionProperties(Duration.ofSeconds(10)));
-    return executor.execute(deadline -> router.route(prompts.routing("Routing replay", REFERENCE), REFERENCE, deadline));
+        new RoutingDecisionValidator(), analytics, prompts, new PromptBudget(PROPERTIES), JSON);
+    return executor().execute(deadline -> router.route("Routing replay", deadline));
   }
+
+  private static ChatResponse response(String text) {
+    return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
+  }
+
+  private static ChatRequestExecutor executor() {
+    return new ChatRequestExecutor(new ChatExecutionProperties(Duration.ofSeconds(10)));
+  }
+
+  private record ExampleRequest(String fact) implements AnalysisRequest {}
+
+  private record ExampleEvidence(String fact) implements AnalysisEvidence {}
 
   private static ClassPathResource prompt(String name) {
     return new ClassPathResource("prompts/" + name + ".txt");

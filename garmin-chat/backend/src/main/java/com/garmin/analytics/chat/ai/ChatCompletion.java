@@ -1,8 +1,8 @@
 package com.garmin.analytics.chat.ai;
 
 import com.garmin.analytics.chat.ai.routing.RoutingDecision.UnsupportedReason;
+import com.garmin.analytics.chat.analytics.AnalysisResult;
 import com.garmin.analytics.chat.model.ChatAnswer;
-import com.garmin.analytics.chat.model.QueryEvidence;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -28,42 +28,39 @@ public class ChatCompletion {
     return complete("unsupported", message, null);
   }
 
-  public ChatAnswer analysis(String answer, QueryEvidence evidence, boolean truncated) {
-    if (evidence == null) {
-      return failed("I couldn't complete the analysis. The analytics query did not produce "
-          + "verified evidence.", null);
-    }
-    if (evidence.metrics().stream().allMatch(metric -> metric.value() == null)) {
-      boolean noSummaries = evidence.metrics().stream()
-          .allMatch(metric -> metric.coverage().summaryDays() == 0);
-      return complete("no_data", noSummaries
-          ? "No Garmin daily summaries are available for this period."
-          : "Garmin summaries are available, but none contain a numeric reading "
-              + "for the requested metrics. Coverage is 0 of "
-              + evidence.metrics().getFirst().coverage().expectedDays() + " days.", evidence);
-    }
+  public ChatAnswer noData(AnalysisResult<?> result) {
+    return complete("no_data", result.noDataMessage(), result);
+  }
+
+  public ChatAnswer analysis(String answer, AnalysisResult<?> result, boolean truncated) {
     if (answer == null || answer.isBlank() || truncated) {
-      return failed("I retrieved Garmin readings but couldn't complete the answer.", evidence);
+      return failed("I retrieved Garmin readings but couldn't complete the answer.", result);
     }
-    return complete("analyzed", answer, evidence);
+    return complete("analyzed", answer, result);
   }
 
-  public ChatAnswer contextLimit() {
-    return failed("Your question is too long for the model context. "
-        + "Please shorten it and specify a metric, calculation and clear period.", null);
+  public ChatAnswer evidenceContextLimit(AnalysisResult<?> result) {
+    return failed("The complete question and Garmin evidence exceed the model context. "
+        + "Please shorten your question or choose fewer metrics.", result);
   }
 
-  public ChatAnswer failed(String message, QueryEvidence evidence) {
-    return complete("incomplete", message, evidence);
+  public ChatAnswer unexpectedToolCall(AnalysisResult<?> result) {
+    return failed("I retrieved Garmin readings but the model did not return "
+        + "a completed explanation.", result);
+  }
+
+  public ChatAnswer failed(String message, AnalysisResult<?> result) {
+    return complete("incomplete", message, result);
   }
 
   public void executionFailed(boolean evidenceAvailable) {
     log.info("chat_completion status=failed evidence_available={}", evidenceAvailable);
   }
 
-  private static ChatAnswer complete(String outcome, String text, QueryEvidence evidence) {
-    log.info("chat_completion status={} evidence_available={}", outcome, evidence != null);
-    return evidence == null ? new ChatAnswer(text, null, null)
-        : new ChatAnswer(text, evidence.dateRange().startDate(), evidence.dateRange().endDate());
+  private static ChatAnswer complete(String outcome, String text, AnalysisResult<?> result) {
+    log.info("chat_completion status={} evidence_available={}", outcome, result != null);
+    var range = result == null ? null : result.dateRange();
+    return range == null ? new ChatAnswer(text, null, null)
+        : new ChatAnswer(text, range.startDate(), range.endDate());
   }
 }

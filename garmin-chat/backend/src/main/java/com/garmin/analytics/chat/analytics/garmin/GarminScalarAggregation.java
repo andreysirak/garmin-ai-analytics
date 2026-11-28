@@ -1,8 +1,7 @@
-package com.garmin.analytics.chat.analytics.impl;
+package com.garmin.analytics.chat.analytics.garmin;
 
 import com.garmin.analytics.chat.analytics.AnalysisHandler;
 import com.garmin.analytics.chat.analytics.AnalysisResult;
-import com.garmin.analytics.chat.analytics.GarminAnalyticsService;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
@@ -10,9 +9,9 @@ import com.garmin.analytics.chat.model.DateRange;
 import com.garmin.analytics.chat.model.MetricAggregation;
 import com.garmin.analytics.chat.model.PeriodSelection;
 import com.garmin.analytics.chat.model.QueryEvidence;
+import com.garmin.analytics.chat.model.QueryIntent;
 import com.garmin.analytics.chat.model.QueryIntent.Aggregation;
 import com.garmin.analytics.chat.model.QueryIntent.Metric;
-import com.garmin.analytics.chat.model.QueryIntent;
 import com.garmin.analytics.chat.repository.DailySummaryRepository;
 import java.time.Clock;
 import java.time.DateTimeException;
@@ -30,10 +29,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
 
 @Service
-public class GarminAnalyticsServiceImpl
-    implements GarminAnalyticsService, AnalysisHandler<QueryIntent> {
+public class GarminScalarAggregation implements AnalysisHandler<QueryIntent> {
 
-  private static final Logger log = LoggerFactory.getLogger(GarminAnalyticsServiceImpl.class);
+  private static final Logger log = LoggerFactory.getLogger(GarminScalarAggregation.class);
 
   private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
 
@@ -42,7 +40,7 @@ public class GarminAnalyticsServiceImpl
   private final Clock clock;
   private final ChatDiagnostics diagnostics;
 
-  public GarminAnalyticsServiceImpl(DailySummaryRepository repository, GarminChatProperties properties,
+  public GarminScalarAggregation(DailySummaryRepository repository, GarminChatProperties properties,
       Clock clock, ChatDiagnostics diagnostics) {
     this.repository = repository;
     this.properties = properties;
@@ -50,15 +48,8 @@ public class GarminAnalyticsServiceImpl
     this.diagnostics = diagnostics;
   }
 
-  @Override
   public LocalDate referenceDate() {
     return LocalDate.now(clock.withZone(properties.timezone()));
-  }
-
-  @Override
-  public QueryEvidence aggregate(List<String> fields, Aggregation aggregation,
-      PeriodSelection period, LocalDate referenceDate) {
-    return aggregateValidated(validateRequest(fields, aggregation, period, referenceDate));
   }
 
   @Override
@@ -70,6 +61,22 @@ public class GarminAnalyticsServiceImpl
   public AnalysisResult<QueryEvidence> execute(QueryIntent intent) {
     var evidence = aggregateValidated(intent);
     return new AnalysisResult<>(evidence, evidence.dateRange(), noDataMessage(evidence));
+  }
+
+  public QueryIntent validateRequest(List<String> fields, Aggregation aggregation,
+      PeriodSelection period, LocalDate referenceDate) {
+    if (fields == null || fields.isEmpty() || fields.size() > Metric.values().length
+        || aggregation == null) {
+      throw new InvalidAnalyticsRequest("Choose one or more supported metrics and a calculation.");
+    }
+    var metrics = validateMetrics(fields, aggregation);
+    var range = resolvePeriod(period, referenceDate).orElseThrow(() -> new InvalidAnalyticsRequest(
+        "Please provide valid, ordered dates no later than today, or a clear relative period."));
+    if (range.inclusiveDays() > properties.maxQueryDays()) {
+      throw new InvalidAnalyticsRequest("Please choose a period of at most "
+          + properties.maxQueryDays() + " calendar days (inclusive).");
+    }
+    return new QueryIntent(metrics, aggregation, range);
   }
 
   private String noDataMessage(QueryEvidence evidence) {
@@ -104,23 +111,6 @@ public class GarminAnalyticsServiceImpl
       }
       throw failure;
     }
-  }
-
-  @Override
-  public QueryIntent validateRequest(List<String> fields, Aggregation aggregation,
-      PeriodSelection period, LocalDate referenceDate) {
-    if (fields == null || fields.isEmpty() || fields.size() > Metric.values().length
-        || aggregation == null) {
-      throw new InvalidAnalyticsRequest("Choose one or more supported metrics and a calculation.");
-    }
-    var metrics = validateMetrics(fields, aggregation);
-    var range = resolvePeriod(period, referenceDate).orElseThrow(() -> new InvalidAnalyticsRequest(
-        "Please provide valid, ordered dates no later than today, or a clear relative period."));
-    if (range.inclusiveDays() > properties.maxQueryDays()) {
-      throw new InvalidAnalyticsRequest("Please choose a period of at most "
-          + properties.maxQueryDays() + " calendar days (inclusive).");
-    }
-    return new QueryIntent(metrics, aggregation, range);
   }
 
   private List<Metric> validateMetrics(List<String> fields, Aggregation aggregation) {

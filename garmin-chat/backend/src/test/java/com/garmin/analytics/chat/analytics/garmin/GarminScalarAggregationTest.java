@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.analytics;
+package com.garmin.analytics.chat.analytics.garmin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -8,10 +8,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
-import com.garmin.analytics.chat.analytics.impl.GarminAnalyticsServiceImpl;
 import com.garmin.analytics.chat.model.DateRange;
-import com.garmin.analytics.chat.model.PeriodSelection.Type;
 import com.garmin.analytics.chat.model.PeriodSelection;
+import com.garmin.analytics.chat.model.PeriodSelection.Type;
 import com.garmin.analytics.chat.model.QueryIntent.Aggregation;
 import com.garmin.analytics.chat.model.QueryIntent.Metric;
 import com.garmin.analytics.chat.repository.DailySummaryRepository;
@@ -28,10 +27,10 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataRetrievalFailureException;
 
-class GarminAnalyticsServiceTest {
+class GarminScalarAggregationTest {
 
   private final DailySummaryRepository repository = mock(DailySummaryRepository.class);
-  private final GarminAnalyticsServiceImpl analytics = ChatTestSupport.analytics(repository,
+  private final GarminScalarAggregation analytics = ChatTestSupport.analytics(repository,
       ChatTestSupport.PROPERTIES, ChatTestSupport.CLOCK);
   private final LocalDate referenceDate = analytics.referenceDate();
 
@@ -62,8 +61,9 @@ class GarminAnalyticsServiceTest {
         List.of(ChatTestSupport.result(call.getArgument(0), "0")));
 
     assertThat(oslo.referenceDate()).isEqualTo("2026-03-30");
-    assertThat(oslo.aggregate(List.of("totalSteps"), Aggregation.SUM,
-        new PeriodSelection(Type.YESTERDAY, "", "", 0), oslo.referenceDate()).dateRange())
+    var intent = oslo.validateRequest(List.of("totalSteps"), Aggregation.SUM,
+        new PeriodSelection(Type.YESTERDAY, "", "", 0), oslo.referenceDate());
+    assertThat(oslo.execute(intent).evidence().dateRange())
         .isEqualTo(new DateRange(LocalDate.parse("2026-03-29"), LocalDate.parse("2026-03-29")));
   }
 
@@ -73,8 +73,9 @@ class GarminAnalyticsServiceTest {
     when(repository.aggregate(any())).thenAnswer(call ->
         List.of(ChatTestSupport.result(call.getArgument(0), "0")));
 
-    var evidence = analytics.aggregate(List.of("totalSteps"), Aggregation.SUM,
+    var intent = analytics.validateRequest(List.of("totalSteps"), Aggregation.SUM,
         new PeriodSelection(Type.EXPLICIT, start, end, 0), referenceDate);
+    var evidence = analytics.execute(intent).evidence();
 
     assertThat(evidence.dateRange()).isEqualTo(
         new DateRange(LocalDate.parse(start), LocalDate.parse(end)));
@@ -83,7 +84,7 @@ class GarminAnalyticsServiceTest {
   @ParameterizedTest
   @ValueSource(ints = {0, -1, 32, Integer.MAX_VALUE})
   void rejectsInvalidOrOversizedRollingPeriods(int days) {
-    assertThatThrownBy(() -> analytics.aggregate(List.of("totalSteps"), Aggregation.SUM,
+    assertThatThrownBy(() -> analytics.validateRequest(List.of("totalSteps"), Aggregation.SUM,
         new PeriodSelection(Type.LAST_N_DAYS, "", "", days), referenceDate))
         .isInstanceOf(InvalidAnalyticsRequest.class);
     verifyNoInteractions(repository);
@@ -93,7 +94,7 @@ class GarminAnalyticsServiceTest {
   @CsvSource({"2026-02-29, 2026-03-01", "2026-11-16, 2026-11-17", "2026-11-15, 2026-11-14",
       "0000-01-01, 0000-01-01", "2026-10-01, 2026-11-01", "11-09, 11-15"})
   void rejectsInvalidOrOversizedExplicitPeriods(String start, String end) {
-    assertThatThrownBy(() -> analytics.aggregate(List.of("totalSteps"), Aggregation.SUM,
+    assertThatThrownBy(() -> analytics.validateRequest(List.of("totalSteps"), Aggregation.SUM,
         new PeriodSelection(Type.EXPLICIT, start, end, 0), referenceDate))
         .isInstanceOf(InvalidAnalyticsRequest.class);
     verifyNoInteractions(repository);
@@ -102,7 +103,7 @@ class GarminAnalyticsServiceTest {
   @ParameterizedTest
   @EnumSource(Type.class)
   void rejectsConflictingPeriodFields(Type type) {
-    assertThatThrownBy(() -> analytics.aggregate(List.of("totalSteps"), Aggregation.SUM,
+    assertThatThrownBy(() -> analytics.validateRequest(List.of("totalSteps"), Aggregation.SUM,
         new PeriodSelection(type, "2026-11-15", "2026-11-15", 1), referenceDate))
         .isInstanceOf(InvalidAnalyticsRequest.class);
     verifyNoInteractions(repository);
@@ -111,8 +112,9 @@ class GarminAnalyticsServiceTest {
   @Test
   void rejectsInconsistentRepositoryResults() {
     when(repository.aggregate(any())).thenReturn(List.of());
-    assertThatThrownBy(() -> analytics.aggregate(List.of(Metric.TOTAL_STEPS.field()),
-        Aggregation.SUM, new PeriodSelection(Type.LAST_WEEK, "", "", 0), referenceDate))
+    var intent = analytics.validateRequest(List.of(Metric.TOTAL_STEPS.field()),
+        Aggregation.SUM, new PeriodSelection(Type.LAST_WEEK, "", "", 0), referenceDate);
+    assertThatThrownBy(() -> analytics.execute(intent))
         .isInstanceOf(DataRetrievalFailureException.class);
   }
 }

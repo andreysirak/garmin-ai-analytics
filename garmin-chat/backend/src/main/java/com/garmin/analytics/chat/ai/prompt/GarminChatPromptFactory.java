@@ -1,8 +1,8 @@
 package com.garmin.analytics.chat.ai.prompt;
 
 import com.garmin.analytics.chat.ai.routing.RoutingSchema;
+import com.garmin.analytics.chat.analytics.AnalysisEvidence;
 import com.garmin.analytics.chat.config.GarminChatProperties;
-import com.garmin.analytics.chat.model.QueryEvidence;
 import com.garmin.analytics.chat.model.QueryIntent.Metric;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -54,7 +54,7 @@ public class GarminChatPromptFactory {
     return new Prompt(List.of(new SystemMessage(system), new UserMessage(question)), options);
   }
 
-  public Prompt analysis(String question, QueryEvidence evidence) {
+  public Prompt analysis(String question, AnalysisEvidence evidence) {
     var system = systemTemplate.formatted(answerInstructions);
     var options = OllamaChatOptions.builder()
         .numPredict(properties.responseTokens())

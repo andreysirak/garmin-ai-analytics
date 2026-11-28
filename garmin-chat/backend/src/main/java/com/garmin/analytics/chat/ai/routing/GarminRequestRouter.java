@@ -9,10 +9,13 @@ import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
 import com.fasterxml.jackson.databind.type.LogicalType;
 import com.garmin.analytics.chat.ai.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.SpringAiChatTurns;
-import com.garmin.analytics.chat.analytics.GarminAnalyticsService;
+import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
+import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
+import com.garmin.analytics.chat.analytics.garmin.GarminScalarAggregation;
 import com.garmin.analytics.chat.execution.ChatDeadline;
 import com.garmin.analytics.chat.model.AnalyticsSelection;
+import com.garmin.analytics.chat.model.QueryIntent;
 import java.io.IOException;
 import java.time.LocalDate;
 import org.slf4j.Logger;
@@ -22,21 +25,26 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.stereotype.Component;
 
 @Component
-public class GarminRequestRouter {
+public class GarminRequestRouter implements QuestionRouter {
 
   private static final Logger log = LoggerFactory.getLogger(GarminRequestRouter.class);
   private final SpringAiChatTurns model;
   private final ChatModelAvailability modelAvailability;
   private final RoutingDecisionValidator validator;
   private final ObjectReader reader;
-  private final GarminAnalyticsService analytics;
+  private final GarminScalarAggregation scalar;
+  private final GarminChatPromptFactory prompts;
+  private final PromptBudget budget;
 
   public GarminRequestRouter(SpringAiChatTurns model, ChatModelAvailability modelAvailability,
-      RoutingDecisionValidator validator, GarminAnalyticsService analytics, ObjectMapper mapper) {
+      RoutingDecisionValidator validator, GarminScalarAggregation scalar,
+      GarminChatPromptFactory prompts, PromptBudget budget, ObjectMapper mapper) {
     this.model = model;
     this.modelAvailability = modelAvailability;
     this.validator = validator;
-    this.analytics = analytics;
+    this.scalar = scalar;
+    this.prompts = prompts;
+    this.budget = budget;
     this.reader = strictReader(mapper);
   }
 
@@ -57,24 +65,35 @@ public class GarminRequestRouter {
         .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
   }
 
-  public RoutingDecision route(Prompt prompt, LocalDate referenceDate, ChatDeadline deadline) {
+  @Override
+  public RoutingDecision route(String question, ChatDeadline deadline) {
+    var referenceDate = scalar.referenceDate();
+    var prompt = prompts.routing(question, referenceDate);
+    if (!budget.fits(prompt)) {
+      throw new InvalidAnalyticsRequest("Your question is too long for the model context. "
+          + "Please shorten it and specify a metric, calculation and clear period.");
+    }
+    deadline.check();
+    return routeWithinBudget(prompt, referenceDate, deadline);
+  }
+
+  private RoutingDecision routeWithinBudget(Prompt prompt, LocalDate referenceDate,
+      ChatDeadline deadline) {
     long started = System.nanoTime();
     String route = "unknown";
     String outcome = "failed";
     try {
-      deadline.check();
       modelAvailability.requireAvailable();
       var response = model.call(prompt, deadline);
       outcome = "malformed_output";
       var output = decode(response);
       route = output.route().name();
       outcome = "inconsistent_decision";
-      var decision = validator.validate(output);
-      if (decision instanceof RoutingDecision.Analyze analyze) {
+      validator.validateShape(output);
+      if (output.route() == RoutingOutput.Route.ANALYZE) {
         outcome = "invalid_analytics_arguments";
-        var selection = analyze.selection();
-        validateSelection(selection, referenceDate);
       }
+      var decision = toDecision(output, referenceDate);
       outcome = "accepted";
       log.info("chat_route_selected route={}", decision.getClass().getSimpleName());
       return decision;
@@ -84,9 +103,18 @@ public class GarminRequestRouter {
     }
   }
 
-  private void validateSelection(AnalyticsSelection selection, LocalDate referenceDate) {
+  private RoutingDecision toDecision(RoutingOutput output, LocalDate referenceDate) {
+    return switch (output.route()) {
+      case ANALYZE ->
+          new RoutingDecision.Analyze(validateSelection(output.selection(), referenceDate));
+      case CLARIFY -> new RoutingDecision.Clarify(output.question().strip());
+      case UNSUPPORTED -> new RoutingDecision.Unsupported(output.reason());
+    };
+  }
+
+  private QueryIntent validateSelection(AnalyticsSelection selection, LocalDate referenceDate) {
     try {
-      analytics.validateRequest(selection.metrics(), selection.aggregation(), selection.period(),
+      return scalar.validateRequest(selection.metrics(), selection.aggregation(), selection.period(),
           referenceDate);
     } catch (InvalidAnalyticsRequest invalid) {
       log.info("chat_routing_validation_rejected reason={}", invalid.getMessage());
