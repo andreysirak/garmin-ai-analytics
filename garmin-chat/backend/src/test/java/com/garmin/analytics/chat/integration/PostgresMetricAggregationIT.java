@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.repository;
+package com.garmin.analytics.chat.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -9,6 +9,7 @@ import com.garmin.analytics.chat.model.DateRange;
 import com.garmin.analytics.chat.model.QueryIntent.Aggregation;
 import com.garmin.analytics.chat.model.QueryIntent.Metric;
 import com.garmin.analytics.chat.model.QueryIntent;
+import com.garmin.analytics.chat.repository.DailySummaryRepository;
 import com.garmin.analytics.chat.repository.impl.DailySummaryRepositoryPostgresImpl;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.io.IOException;
@@ -18,7 +19,9 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -36,14 +39,25 @@ import org.springframework.transaction.annotation.AnnotationTransactionAttribute
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 
 /** Opt-in, SELECT-only tests: synthetic JSON rows need no DDL or test database. */
-@EnabledIfEnvironmentVariable(named = "GARMIN_CHAT_TEST_DB_URL", matches = ".+")
-class PostgresMetricAggregationDatabaseTest {
+@Tag("postgres")
+class PostgresMetricAggregationIT {
 
   private static final ClassPathResource SQL = new ClassPathResource("sql/metric-aggregation.sql");
   private static final DateRange WEEK = new DateRange(
       LocalDate.of(2024, 2, 26), LocalDate.of(2024, 3, 3));
   private DriverManagerDataSource dataSource;
   private NamedParameterJdbcTemplate jdbc;
+
+  @BeforeAll
+  static void requireReaderConfiguration() {
+    for (String name : List.of("GARMIN_CHAT_TEST_DB_URL", "GARMIN_CHAT_TEST_DB_USERNAME",
+        "GARMIN_CHAT_TEST_DB_PASSWORD")) {
+      String value = System.getenv(name);
+      if (value == null || value.isBlank()) {
+        throw new IllegalStateException("Set " + name + " for PostgreSQL integration tests.");
+      }
+    }
+  }
 
   @BeforeEach
   void connectWithExplicitReaderConfiguration() {

@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.config;
+package com.garmin.analytics.chat.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -7,6 +7,8 @@ import com.garmin.analytics.chat.ai.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.GarminChatConversation;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.analytics.GarminAnalyticsService;
+import com.garmin.analytics.chat.config.ChatExecutionProperties;
+import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.controller.ChatExceptionHandler;
 import com.garmin.analytics.chat.controller.GarminChatController;
 import com.garmin.analytics.chat.repository.DailySummaryRepository;
@@ -22,7 +24,7 @@ import org.springframework.boot.http.client.JdkClientHttpRequestFactoryBuilder;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-class ChatConfigurationTest {
+class ChatConfigurationIT {
 
   private final ApplicationContextRunner runner = new ApplicationContextRunner()
       .withInitializer(new ConfigDataApplicationContextInitializer())

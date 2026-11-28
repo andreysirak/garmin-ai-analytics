@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.controller;
+package com.garmin.analytics.chat.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -14,6 +14,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.garmin.analytics.chat.controller.ChatExceptionHandler;
+import com.garmin.analytics.chat.controller.GarminChatController;
 import com.garmin.analytics.chat.repository.impl.DailySummaryRepositoryPostgresImpl;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.math.BigDecimal;
@@ -41,7 +43,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.RestClient;
 
 /** Real MVC, service, repository mapping and Spring AI; JDBC/HTTP boundaries remain offline. */
-class GarminChatFlowTest {
+class GarminChatFlowIT {
 
   private final ObjectMapper json = new ObjectMapper().findAndRegisterModules()
       .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);

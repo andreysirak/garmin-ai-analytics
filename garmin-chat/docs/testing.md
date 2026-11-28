@@ -98,8 +98,10 @@ explicit output directories. Follow the guide for evidence review and comparison
 
 ```sh
 export JAVA_HOME=$(/usr/libexec/java_home -v 25)  # macOS; select Java 25 on other OSes
-mvn -B -ntp -f garmin-chat/backend/pom.xml \
-  -Dtest='*Test,!PostgresMetricAggregationDatabaseTest' clean test
+make chat-unit-test
+make chat-integration-test
+# Clean build with both offline suites:
+mvn -B -ntp -f garmin-chat/backend/pom.xml clean verify
 npm --prefix garmin-chat/frontend ci
 npm --prefix garmin-chat/frontend test
 npm --prefix garmin-chat/frontend run build
@@ -117,16 +119,37 @@ questions and evidence. Budget tests include system text, JSON, question, respon
 reserve and non-Latin text. Configuration, React, Helm render, model setup and
 Make sequencing checks remain offline. No Git write operations are performed.
 
-The PostgreSQL aggregation suite is opt-in. Set `GARMIN_CHAT_TEST_DB_URL`
-(normally `jdbc:postgresql://127.0.0.1:5432/garmin_analytics`),
-`GARMIN_CHAT_TEST_DB_USERNAME` and `GARMIN_CHAT_TEST_DB_PASSWORD` privately from
-the existing reader Secret. Set `GARMIN_CHAT_TEST_PROFILE_ID` from its
-`profile-id` key to include comparison against backfilled data, then run:
+Surefire discovers isolated `*Test` classes with `mvn test`. Failsafe discovers
+`*IT` classes in the `integration` package with `mvn verify`.
+
+| Suite | Classes | Boundary |
+| --- | --- | --- |
+| Unit | `ChatModelAvailabilityOllamaImplTest`, `PromptBudgetTest`, `RoutingSchemaTest`, `ChatRequestExecutorTest` | Model availability, budgets, routing schema and request execution in isolation |
+| Unit | `GarminAnalyticsServiceTest`, `DailySummaryRepositoryPostgresImplTest`, `PostgresMetricAggregationTest` | Scalar validation or repository bindings with stubbed dependencies |
+| Offline integration | `ChatConfigurationIT`, `GarminChatControllerIT`, `GarminChatFlowIT`, `GarminChatServiceIT`, `ChatDiagnosticsIT`, `ProductionEvaluationContractIT` | Spring configuration, MVC, application flow, diagnostics and evaluation contracts with fake external boundaries |
+| PostgreSQL integration | `PostgresMetricAggregationIT` | Production aggregation SQL and reader behavior against explicitly configured PostgreSQL |
+
+On Java 25 before the split, `mvn -B -f garmin-chat/backend/pom.xml clean verify`
+passed 169 backend cases and skipped 12 PostgreSQL test methods. After the
+split the same command runs 65 unit and 104 offline integration cases. The
+database suite is excluded from default discovery.
+
+PostgreSQL Failsafe runs select only the `postgres` tag. Supply
+`GARMIN_CHAT_TEST_DB_URL`, `GARMIN_CHAT_TEST_DB_USERNAME` and
+`GARMIN_CHAT_TEST_DB_PASSWORD` privately for the test database and reader
+login. An explicit run fails when any of these is missing.
+`GARMIN_CHAT_TEST_PROFILE_ID` optionally enables comparison against rows already
+stored for that profile.
 
 ```sh
-mvn -B -ntp -f garmin-chat/backend/pom.xml \
-  -Dtest=PostgresMetricAggregationDatabaseTest test
+make chat-postgres-integration-test
+# Equivalent Maven invocation:
+mvn -B -ntp -f garmin-chat/backend/pom.xml -Pchat-postgres verify
 ```
+
+`make chat-eval-component-test` still runs the production evaluation contract,
+HTTP flow, prompt budget and schema tests. `make chat-eval-sql-test` runs the
+same PostgreSQL checks as `make chat-postgres-integration-test`.
 
 These tests perform SELECTs only. Synthetic rows replace just the staging
 relation in the production SQL, so no test table, database, container or data

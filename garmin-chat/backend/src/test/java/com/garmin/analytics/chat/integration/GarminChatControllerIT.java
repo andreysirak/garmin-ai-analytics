@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.controller;
+package com.garmin.analytics.chat.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.garmin.analytics.chat.controller.ChatExceptionHandler;
+import com.garmin.analytics.chat.controller.GarminChatController;
 import com.garmin.analytics.chat.service.GarminChatService;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import com.garmin.analytics.chat.support.ChatTestSupport.AggregationLoader;
@@ -33,7 +35,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.ResourceAccessException;
 
-class GarminChatControllerTest {
+class GarminChatControllerIT {
 
   @Test
   void acceptsTheExactQuestionAndReturnsAnswerAndResolvedDates() throws Exception {

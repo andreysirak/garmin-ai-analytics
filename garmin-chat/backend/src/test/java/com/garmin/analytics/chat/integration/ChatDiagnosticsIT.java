@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.diagnostics;
+package com.garmin.analytics.chat.integration;
 
 import static com.garmin.analytics.chat.support.ChatTestSupport.WEEK;
 import static com.garmin.analytics.chat.support.ChatTestSupport.model;
@@ -24,7 +24,7 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.dao.DataAccessResourceFailureException;
 
-class ChatDiagnosticsTest {
+class ChatDiagnosticsIT {
 
   @Test
   void correlatesBothCallsAndSqlWithoutLoggingQuestionOrModelText() throws Exception {

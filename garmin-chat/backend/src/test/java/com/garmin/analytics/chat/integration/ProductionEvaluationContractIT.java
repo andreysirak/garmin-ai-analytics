@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.evaluation;
+package com.garmin.analytics.chat.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -40,7 +40,7 @@ import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.core.io.ClassPathResource;
 
 /** Optional compatibility check for the production components against the standalone v1 prompts. */
-class ProductionEvaluationContractTest {
+class ProductionEvaluationContractIT {
   private static final LocalDate REFERENCE = LocalDate.of(2026, 11, 19);
   private static final GarminChatProperties PROPERTIES =
       new GarminChatProperties(123L, ZoneId.of("Europe/Oslo"), 32768, 1024, 31);
@@ -51,7 +51,7 @@ class ProductionEvaluationContractTest {
       prompt("garmin-chat-system"), prompt("period-selection-rules"), prompt("garmin-routing-system"),
       prompt("garmin-answer-instructions"));
 
-  ProductionEvaluationContractTest() throws Exception {}
+  ProductionEvaluationContractIT() throws Exception {}
 
   @Test
   void productionPromptsMatchFrozenTemplatesAndRoutingSchema() throws Exception {

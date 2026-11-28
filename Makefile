@@ -57,6 +57,7 @@ EVAL_SYNTHETIC_DATABASE ?= no
 EVAL_MAVEN_FLAGS ?=
 EVAL_MODULE := ai-evaluation-framework
 EVAL_MAVEN = mvn -B -ntp $(EVAL_MAVEN_FLAGS) -f $(EVAL_MODULE)/pom.xml
+CHAT_MAVEN = mvn -B -ntp $(EVAL_MAVEN_FLAGS) -f garmin-chat/backend/pom.xml
 EVAL_JAVA = $(if $(JAVA_HOME),"$(JAVA_HOME)/bin/java",java)
 EVAL_CLI = $(EVAL_JAVA) -jar $(EVAL_MODULE)/target/ai-evaluation.jar
 
@@ -121,6 +122,9 @@ help:
 	@echo "  make airflow-image          - Build the Airflow image with Garmin operator packages"
 	@echo "  make kind-load-airflow-image - Load the local Airflow image into kind"
 	@echo "Chat (existing garmin-analytics namespace):"
+	@echo "  make chat-unit-test         - Run isolated backend unit tests"
+	@echo "  make chat-integration-test  - Run offline backend integration tests"
+	@echo "  make chat-postgres-integration-test - Run explicit PostgreSQL integration tests"
 	@echo "  make chat-eval-test         - Standalone Java evaluation and loopback stub tests"
 	@echo "  make chat-eval-component-test - Production routing, prompt, advisor and AI flow tests"
 	@echo "  make chat-eval-build        - Build the standalone evaluation CLI"
@@ -416,21 +420,30 @@ chat-ui:
 	exec $(KUBECTL) -n $(POSTGRESQL_NAMESPACE) port-forward --address 127.0.0.1 \
 		service/$(CHAT_RELEASE)-frontend "$$port:80"
 
+# Chat suites use Surefire for unit tests and Failsafe for integration tests.
+.PHONY: chat-unit-test chat-integration-test chat-postgres-integration-test
+chat-unit-test:
+	$(CHAT_MAVEN) test
+
+chat-integration-test:
+	$(CHAT_MAVEN) -Dchat.skipUnitTests=true verify
+
+chat-postgres-integration-test:
+	$(CHAT_MAVEN) -Pchat-postgres verify
+
 # Reusable AI evaluations. No model/DB access in offline checks.
 .PHONY: chat-eval-test chat-eval-component-test chat-eval-build chat-eval-sql-test chat-eval-list chat-eval-model chat-eval-application
 chat-eval-test:
 	$(EVAL_MAVEN) test
 
 chat-eval-component-test:
-	mvn -B -ntp $(EVAL_MAVEN_FLAGS) -f garmin-chat/backend/pom.xml \
-		-Dtest=ProductionEvaluationContractTest,GarminChatFlowTest,PromptBudgetTest,RoutingSchemaTest test
+	$(CHAT_MAVEN) -Dtest=PromptBudgetTest,RoutingSchemaTest \
+		-Dit.test=ProductionEvaluationContractIT,GarminChatFlowIT verify
 
 chat-eval-build:
 	$(EVAL_MAVEN) -DskipTests package
 
-chat-eval-sql-test:
-	@test -n "$$GARMIN_CHAT_TEST_DB_URL" || { echo "Set an isolated PostgreSQL test URL and reader credentials first"; exit 1; }
-	mvn -B -ntp $(EVAL_MAVEN_FLAGS) -f garmin-chat/backend/pom.xml -Dtest=PostgresMetricAggregationDatabaseTest test
+chat-eval-sql-test: chat-postgres-integration-test
 
 chat-eval-list: chat-eval-build
 	$(EVAL_CLI) list

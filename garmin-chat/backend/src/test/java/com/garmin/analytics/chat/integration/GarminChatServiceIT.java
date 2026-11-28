@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.service;
+package com.garmin.analytics.chat.integration;
 
 import static com.garmin.analytics.chat.support.ChatTestSupport.JSON;
 import static com.garmin.analytics.chat.support.ChatTestSupport.PROPERTIES;
@@ -47,7 +47,7 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.dao.DataAccessResourceFailureException;
 
-class GarminChatServiceTest {
+class GarminChatServiceIT {
 
   private final DailySummaryRepository repository = mock(DailySummaryRepository.class);
 
