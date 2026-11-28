@@ -10,8 +10,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.garmin.analytics.chat.ai.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.ChatModelTurnAdvisor;
+import com.garmin.analytics.chat.ai.SpringAiChatTurns;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
-import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.ai.routing.GarminRequestRouter;
 import com.garmin.analytics.chat.ai.routing.RoutingDecision;
 import com.garmin.analytics.chat.ai.routing.RoutingDecisionValidator;
@@ -101,6 +101,8 @@ class ProductionEvaluationContractIT {
     assertThat(range.startDate()).isEqualTo(LocalDate.of(2026, 11, 12));
     assertThat(range.endDate()).isEqualTo(LocalDate.of(2026, 11, 18));
     for (String invalid : List.of("{\"route\":\"CLARIFY\",\"route\":\"ANALYZE\"}",
+        "{\"route\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":42}",
+        "{\"route\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":false}",
         rolling.replace("totalSteps", "restingHeartRate"), rolling.replace("days\":7", "days\":32"))) {
       assertThatThrownBy(() -> route(invalid, analytics, diagnostics))
           .isInstanceOf(InvalidAnalyticsRequest.class);
@@ -110,9 +112,9 @@ class ProductionEvaluationContractIT {
 
   private RoutingDecision route(String text, GarminAnalyticsServiceImpl analytics, ChatDiagnostics diagnostics) {
     ChatModel model = prompt -> new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
-    var router = new GarminRequestRouter(ChatClient.builder(model),
-        () -> ChatModelAvailability.Status.AVAILABLE,
-        new ChatModelTurnAdvisor(new PromptBudget(PROPERTIES), PROPERTIES, diagnostics),
+    var turns = new SpringAiChatTurns(ChatClient.builder(model),
+        new ChatModelTurnAdvisor(PROPERTIES, diagnostics));
+    var router = new GarminRequestRouter(turns, () -> ChatModelAvailability.Status.AVAILABLE,
         new RoutingDecisionValidator(), analytics, JSON);
     var executor = new ChatRequestExecutor(new ChatExecutionProperties(Duration.ofSeconds(10)));
     return executor.execute(deadline -> router.route(prompts.routing("Routing replay", REFERENCE), REFERENCE, deadline));

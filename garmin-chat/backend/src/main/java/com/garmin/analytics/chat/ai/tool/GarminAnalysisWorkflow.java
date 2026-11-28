@@ -1,7 +1,7 @@
 package com.garmin.analytics.chat.ai.tool;
 
 import com.garmin.analytics.chat.ai.ChatCompletion;
-import com.garmin.analytics.chat.ai.ChatModelTurnAdvisor;
+import com.garmin.analytics.chat.ai.SpringAiChatTurns;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.analytics.GarminAnalyticsService;
@@ -11,28 +11,24 @@ import com.garmin.analytics.chat.model.AnalyticsSelection;
 import com.garmin.analytics.chat.model.ChatAnswer;
 import com.garmin.analytics.chat.model.QueryEvidence;
 import java.time.LocalDate;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Component;
 
 /** Executes the validated selection once, then asks the model to explain its evidence. */
 @Component
 public class GarminAnalysisWorkflow {
 
-  private final ChatClient client;
+  private final SpringAiChatTurns model;
   private final GarminChatPromptFactory prompts;
   private final GarminAnalyticsService analytics;
   private final PromptBudget budget;
-  private final ChatModelTurnAdvisor modelTurn;
   private final ChatCompletion completion;
 
-  public GarminAnalysisWorkflow(ChatClient.Builder client, GarminChatPromptFactory prompts,
-      GarminAnalyticsService analytics, PromptBudget budget,
-      ChatModelTurnAdvisor modelTurn, ChatCompletion completion) {
-    this.client = client.build();
+  public GarminAnalysisWorkflow(SpringAiChatTurns model, GarminChatPromptFactory prompts,
+      GarminAnalyticsService analytics, PromptBudget budget, ChatCompletion completion) {
+    this.model = model;
     this.prompts = prompts;
     this.analytics = analytics;
     this.budget = budget;
-    this.modelTurn = modelTurn;
     this.completion = completion;
   }
 
@@ -53,9 +49,7 @@ public class GarminAnalysisWorkflow {
             "The complete question and Garmin evidence exceed the model context. "
                 + "Please shorten your question or choose fewer metrics.", evidence);
       }
-      var response = client.prompt(prompt).advisors(spec -> spec.advisors(modelTurn)
-          .param(ChatModelTurnAdvisor.DEADLINE, deadline)).call().chatResponse();
-      deadline.check();
+      var response = model.call(prompt, deadline);
       if (response.hasToolCalls()) {
         return completion.failed("I retrieved Garmin readings but the model did not return "
             + "a completed explanation.", evidence);

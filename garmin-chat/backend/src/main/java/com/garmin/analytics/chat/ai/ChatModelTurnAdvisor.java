@@ -1,9 +1,6 @@
 package com.garmin.analytics.chat.ai;
 
 import com.garmin.analytics.chat.ai.exception.ChatModelUnavailableException;
-import com.garmin.analytics.chat.ai.prompt.PromptBudget;
-import com.garmin.analytics.chat.ai.tool.GarminToolCallAdvisor;
-import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
 import com.garmin.analytics.chat.execution.ChatDeadline;
@@ -19,14 +16,14 @@ import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
 import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.core.Ordered;
 import org.springframework.stereotype.Component;
 
-/** Applies model-only checks and diagnostics inside the tool advisor's loop. */
+/** Applies model-only checks and diagnostics to each Spring AI call. */
 @Component
 public class ChatModelTurnAdvisor implements CallAdvisor {
 
@@ -34,13 +31,10 @@ public class ChatModelTurnAdvisor implements CallAdvisor {
 
   private static final Logger log = LoggerFactory.getLogger(ChatModelTurnAdvisor.class);
 
-  private final PromptBudget budget;
   private final GarminChatProperties properties;
   private final ChatDiagnostics diagnostics;
 
-  public ChatModelTurnAdvisor(PromptBudget budget, GarminChatProperties properties,
-      ChatDiagnostics diagnostics) {
-    this.budget = budget;
+  public ChatModelTurnAdvisor(GarminChatProperties properties, ChatDiagnostics diagnostics) {
     this.properties = properties;
     this.diagnostics = diagnostics;
   }
@@ -52,18 +46,11 @@ public class ChatModelTurnAdvisor implements CallAdvisor {
 
   @Override
   public int getOrder() {
-    return GarminToolCallAdvisor.ORDER + 1;
+    return Ordered.HIGHEST_PRECEDENCE + 301;
   }
 
   @Override
   public ChatClientResponse adviseCall(ChatClientRequest request, CallAdvisorChain chain) {
-    boolean hasEvidence = request.prompt().getInstructions().stream()
-        .anyMatch(ToolResponseMessage.class::isInstance);
-    if (hasEvidence && !budget.fits(request.prompt())) {
-      log.info("chat_rejected reason=tool_result_context_budget");
-      throw new InvalidAnalyticsRequest("The complete question and Garmin evidence exceed the "
-          + "model context. Please shorten your question or choose fewer metrics.");
-    }
     var deadline = (ChatDeadline) request.context().get(DEADLINE);
     int turn = deadline.startModelCall();
     long started = System.nanoTime();

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.garmin.analytics.chat.ai.ChatCompletion;
 import com.garmin.analytics.chat.ai.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.ChatModelTurnAdvisor;
+import com.garmin.analytics.chat.ai.SpringAiChatTurns;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.ai.routing.GarminRequestRouter;
@@ -80,12 +81,12 @@ public final class ChatTestSupport {
         new ClassPathResource("prompts/garmin-routing-system.txt"),
         new ClassPathResource("prompts/garmin-answer-instructions.txt"));
     var analytics = analytics(repository, properties, CLOCK);
-    var modelTurn = new ChatModelTurnAdvisor(budget, properties, new ChatDiagnostics(JSON));
+    var modelTurn = new ChatModelTurnAdvisor(properties, new ChatDiagnostics(JSON));
+    var turns = new SpringAiChatTurns(ChatClient.builder(model), modelTurn);
     var completion = new ChatCompletion();
-    var router = new GarminRequestRouter(ChatClient.builder(model), availability, modelTurn,
+    var router = new GarminRequestRouter(turns, availability,
         new RoutingDecisionValidator(), analytics, JSON);
-    var workflow = new GarminAnalysisWorkflow(ChatClient.builder(model), prompts, analytics, budget,
-        modelTurn, completion);
+    var workflow = new GarminAnalysisWorkflow(turns, prompts, analytics, budget, completion);
     return new GarminChatServiceImpl(new ChatRequestExecutor(new ChatExecutionProperties(timeout)),
         prompts, analytics, budget, router, workflow, completion);
   }
