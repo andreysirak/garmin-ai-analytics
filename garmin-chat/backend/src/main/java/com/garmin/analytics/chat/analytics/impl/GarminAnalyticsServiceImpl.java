@@ -16,11 +16,11 @@ import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataRetrievalFailureException;
@@ -31,6 +31,8 @@ import org.springframework.transaction.TransactionException;
 public class GarminAnalyticsServiceImpl implements GarminAnalyticsService {
 
   private static final Logger log = LoggerFactory.getLogger(GarminAnalyticsServiceImpl.class);
+
+  private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
 
   private final DailySummaryRepository repository;
   private final GarminChatProperties properties;
@@ -53,18 +55,17 @@ public class GarminAnalyticsServiceImpl implements GarminAnalyticsService {
   @Override
   public QueryEvidence aggregate(List<String> fields, Aggregation aggregation,
       PeriodSelection period, LocalDate referenceDate) {
-    var intent = validateRequest(fields, aggregation, period, referenceDate);
+    return aggregateValidated(validateRequest(fields, aggregation, period, referenceDate));
+  }
+
+  private QueryEvidence aggregateValidated(QueryIntent intent) {
     diagnostics.record("sql_request", intent);
     long started = System.nanoTime();
     try {
-      var results = repository.aggregate(intent);
-      validateResults(intent, results);
-      var evidence = new QueryEvidence(intent.aggregation(), intent.range(),
-          results.stream().map(result -> new QueryEvidence.MetricValue(result.metric().field(),
-              result.value(), result.unit(), result.coverage())).toList());
+      var evidence = verifiedEvidence(intent, repository.aggregate(intent));
       log.info("sql_completed query=metric-aggregation metrics={} aggregation={} days={} "
               + "elapsed_ms={}", intent.metrics(), intent.aggregation(),
-          ChronoUnit.DAYS.between(intent.range().startDate(), intent.range().endDate()) + 1,
+          intent.range().inclusiveDays(),
           (System.nanoTime() - started) / 1_000_000);
       diagnostics.record("sql_evidence", evidence);
       return evidence;
@@ -86,6 +87,17 @@ public class GarminAnalyticsServiceImpl implements GarminAnalyticsService {
         || aggregation == null) {
       throw new InvalidAnalyticsRequest("Choose one or more supported metrics and a calculation.");
     }
+    var metrics = validateMetrics(fields, aggregation);
+    var range = resolvePeriod(period, referenceDate).orElseThrow(() -> new InvalidAnalyticsRequest(
+        "Please provide valid, ordered dates no later than today, or a clear relative period."));
+    if (range.inclusiveDays() > properties.maxQueryDays()) {
+      throw new InvalidAnalyticsRequest("Please choose a period of at most "
+          + properties.maxQueryDays() + " calendar days (inclusive).");
+    }
+    return new QueryIntent(metrics, aggregation, range);
+  }
+
+  private List<Metric> validateMetrics(List<String> fields, Aggregation aggregation) {
     var metrics = new ArrayList<Metric>();
     for (String field : fields) {
       var metric = Metric.fromField(field).orElseThrow(() ->
@@ -100,51 +112,15 @@ public class GarminAnalyticsServiceImpl implements GarminAnalyticsService {
       }
       metrics.add(metric);
     }
-    var range = resolvePeriod(period, referenceDate).orElseThrow(() -> new InvalidAnalyticsRequest(
-        "Please provide valid, ordered dates no later than today, or a clear relative period."));
-    if (ChronoUnit.DAYS.between(range.startDate(), range.endDate()) + 1
-        > properties.maxQueryDays()) {
-      throw new InvalidAnalyticsRequest("Please choose a period of at most "
-          + properties.maxQueryDays() + " calendar days (inclusive).");
-    }
-    return new QueryIntent(metrics, aggregation, range);
+    return metrics;
   }
 
-  private Optional<DateRange> resolvePeriod(PeriodSelection selection, LocalDate referenceDate) {
+  private Optional<DateRange> resolvePeriod(PeriodSelection selection, LocalDate today) {
+    if (selection == null || selection.type() == null) {
+      return Optional.empty();
+    }
     try {
-      if (selection == null || selection.type() == null || selection.days() == null
-          || selection.startDate() == null || selection.endDate() == null) {
-        return Optional.empty();
-      }
-      var today = referenceDate;
-      DateRange range = switch (selection.type()) {
-        case EXPLICIT -> {
-          if (selection.days() != 0 || !selection.startDate().matches("\\d{4}-\\d{2}-\\d{2}")
-              || !selection.endDate().matches("\\d{4}-\\d{2}-\\d{2}")) {
-            yield null;
-          }
-          yield new DateRange(LocalDate.parse(selection.startDate()),
-              LocalDate.parse(selection.endDate()));
-        }
-        case LAST_N_DAYS -> {
-          if (selection.days() <= 0
-              || !selection.startDate().isEmpty() || !selection.endDate().isEmpty()) {
-            yield null;
-          }
-          yield new DateRange(today.minusDays(selection.days()), today.minusDays(1));
-        }
-        case LAST_WEEK -> {
-          var monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-          yield relativeRange(selection, monday.minusWeeks(1), monday.minusDays(1));
-        }
-        case THIS_WEEK -> relativeRange(selection,
-            today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)), today);
-        case LAST_MONTH -> relativeRange(selection,
-            today.withDayOfMonth(1).minusMonths(1), today.withDayOfMonth(1).minusDays(1));
-        case THIS_MONTH -> relativeRange(selection, today.withDayOfMonth(1), today);
-        case YESTERDAY -> relativeRange(selection, today.minusDays(1), today.minusDays(1));
-        case TODAY -> relativeRange(selection, today, today);
-      };
+      var range = selectedRange(selection, today);
       if (range == null || range.startDate().getYear() < 1
           || range.endDate().isBefore(range.startDate()) || range.endDate().isAfter(today)) {
         return Optional.empty();
@@ -156,14 +132,54 @@ public class GarminAnalyticsServiceImpl implements GarminAnalyticsService {
     }
   }
 
+  private DateRange selectedRange(PeriodSelection selection, LocalDate today) {
+    return switch (selection.type()) {
+      case EXPLICIT -> explicitRange(selection);
+      case LAST_N_DAYS -> rollingRange(selection, today);
+      case LAST_WEEK -> {
+        var monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        yield relativeRange(selection, monday.minusWeeks(1), monday.minusDays(1));
+      }
+      case THIS_WEEK -> relativeRange(selection,
+          today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)), today);
+      case LAST_MONTH -> relativeRange(selection,
+          today.withDayOfMonth(1).minusMonths(1), today.withDayOfMonth(1).minusDays(1));
+      case THIS_MONTH -> relativeRange(selection, today.withDayOfMonth(1), today);
+      case YESTERDAY -> relativeRange(selection, today.minusDays(1), today.minusDays(1));
+      case TODAY -> relativeRange(selection, today, today);
+    };
+  }
+
+  private DateRange explicitRange(PeriodSelection selection) {
+    if (selection.days() != 0 || !ISO_DATE.matcher(selection.startDate()).matches()
+        || !ISO_DATE.matcher(selection.endDate()).matches()) {
+      return null;
+    }
+    return new DateRange(LocalDate.parse(selection.startDate()),
+        LocalDate.parse(selection.endDate()));
+  }
+
+  private DateRange rollingRange(PeriodSelection selection, LocalDate today) {
+    if (selection.days() <= 0 || !selection.startDate().isEmpty() || !selection.endDate().isEmpty()) {
+      return null;
+    }
+    return new DateRange(today.minusDays(selection.days()), today.minusDays(1));
+  }
+
   private DateRange relativeRange(PeriodSelection selection, LocalDate start, LocalDate end) {
     return selection.startDate().isEmpty() && selection.endDate().isEmpty() && selection.days() == 0
         ? new DateRange(start, end) : null;
   }
 
+  private QueryEvidence verifiedEvidence(QueryIntent intent, List<MetricAggregation> results) {
+    validateResults(intent, results);
+    var values = results.stream().map(result -> new QueryEvidence.MetricValue(
+        result.metric().field(), result.value(), result.unit(), result.coverage())).toList();
+    return new QueryEvidence(intent.aggregation(), intent.range(), values);
+  }
+
   private void validateResults(QueryIntent intent, List<MetricAggregation> results) {
-    long expectedDays = ChronoUnit.DAYS.between(
-        intent.range().startDate(), intent.range().endDate()) + 1;
+    long expectedDays = intent.range().inclusiveDays();
     if (results == null || results.size() != intent.metrics().size()) {
       throw new DataRetrievalFailureException("Garmin aggregation results are incomplete");
     }
