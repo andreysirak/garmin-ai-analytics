@@ -1,5 +1,7 @@
 package com.garmin.analytics.chat.analytics.impl;
 
+import com.garmin.analytics.chat.analytics.AnalysisHandler;
+import com.garmin.analytics.chat.analytics.AnalysisResult;
 import com.garmin.analytics.chat.analytics.GarminAnalyticsService;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.config.GarminChatProperties;
@@ -28,7 +30,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
 
 @Service
-public class GarminAnalyticsServiceImpl implements GarminAnalyticsService {
+public class GarminAnalyticsServiceImpl
+    implements GarminAnalyticsService, AnalysisHandler<QueryIntent> {
 
   private static final Logger log = LoggerFactory.getLogger(GarminAnalyticsServiceImpl.class);
 
@@ -56,6 +59,29 @@ public class GarminAnalyticsServiceImpl implements GarminAnalyticsService {
   public QueryEvidence aggregate(List<String> fields, Aggregation aggregation,
       PeriodSelection period, LocalDate referenceDate) {
     return aggregateValidated(validateRequest(fields, aggregation, period, referenceDate));
+  }
+
+  @Override
+  public Class<QueryIntent> requestType() {
+    return QueryIntent.class;
+  }
+
+  @Override
+  public AnalysisResult<QueryEvidence> execute(QueryIntent intent) {
+    var evidence = aggregateValidated(intent);
+    return new AnalysisResult<>(evidence, evidence.dateRange(), noDataMessage(evidence));
+  }
+
+  private String noDataMessage(QueryEvidence evidence) {
+    if (evidence.metrics().stream().anyMatch(metric -> metric.value() != null)) {
+      return null;
+    }
+    if (evidence.metrics().stream().allMatch(metric -> metric.coverage().summaryDays() == 0)) {
+      return "No Garmin daily summaries are available for this period.";
+    }
+    return "Garmin summaries are available, but none contain a numeric reading "
+        + "for the requested metrics. Coverage is 0 of "
+        + evidence.metrics().getFirst().coverage().expectedDays() + " days.";
   }
 
   private QueryEvidence aggregateValidated(QueryIntent intent) {

@@ -10,7 +10,6 @@ import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.ai.routing.GarminRequestRouter;
 import com.garmin.analytics.chat.ai.routing.RoutingDecisionValidator;
 import com.garmin.analytics.chat.ai.tool.GarminAnalysisWorkflow;
-import com.garmin.analytics.chat.analytics.GarminAnalyticsService;
 import com.garmin.analytics.chat.analytics.impl.GarminAnalyticsServiceImpl;
 import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.config.GarminChatProperties;
@@ -60,7 +59,7 @@ public final class ChatTestSupport {
 
   private ChatTestSupport() {}
 
-  public static GarminAnalyticsService analytics(DailySummaryRepository repository,
+  public static GarminAnalyticsServiceImpl analytics(DailySummaryRepository repository,
       GarminChatProperties properties, Clock clock) {
     return new GarminAnalyticsServiceImpl(repository, properties, clock, new ChatDiagnostics(JSON));
   }

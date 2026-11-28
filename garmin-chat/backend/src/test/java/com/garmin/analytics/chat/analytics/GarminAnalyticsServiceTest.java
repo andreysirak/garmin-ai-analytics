@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
+import com.garmin.analytics.chat.analytics.impl.GarminAnalyticsServiceImpl;
 import com.garmin.analytics.chat.model.DateRange;
 import com.garmin.analytics.chat.model.PeriodSelection.Type;
 import com.garmin.analytics.chat.model.PeriodSelection;
@@ -30,7 +31,7 @@ import org.springframework.dao.DataRetrievalFailureException;
 class GarminAnalyticsServiceTest {
 
   private final DailySummaryRepository repository = mock(DailySummaryRepository.class);
-  private final GarminAnalyticsService analytics = ChatTestSupport.analytics(repository,
+  private final GarminAnalyticsServiceImpl analytics = ChatTestSupport.analytics(repository,
       ChatTestSupport.PROPERTIES, ChatTestSupport.CLOCK);
   private final LocalDate referenceDate = analytics.referenceDate();
 
@@ -44,10 +45,13 @@ class GarminAnalyticsServiceTest {
   void resolvesRelativePeriods(Type type, int days, LocalDate start, LocalDate end) {
     when(repository.aggregate(any())).thenAnswer(call ->
         List.of(ChatTestSupport.result(call.getArgument(0), "0")));
-    var evidence = analytics.aggregate(List.of("totalSteps"), Aggregation.SUM,
+    var intent = analytics.validateRequest(List.of("totalSteps"), Aggregation.SUM,
         new PeriodSelection(type, "", "", days), referenceDate);
+    var result = analytics.execute(intent);
 
-    assertThat(evidence.dateRange()).isEqualTo(new DateRange(start, end));
+    assertThat(result.evidence().dateRange()).isEqualTo(new DateRange(start, end));
+    assertThat(result.dateRange()).isEqualTo(result.evidence().dateRange());
+    assertThat(result.noDataMessage()).isNull();
   }
 
   @Test

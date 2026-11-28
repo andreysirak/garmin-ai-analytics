@@ -1,5 +1,6 @@
 package com.garmin.analytics.chat.model;
 
+import com.garmin.analytics.chat.analytics.AnalysisRequest;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -9,7 +10,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /** An executable, validated scalar query; profile selection remains server-side. */
-public record QueryIntent(List<Metric> metrics, Aggregation aggregation, DateRange range) {
+public record QueryIntent(
+    List<Metric> metrics, Aggregation aggregation, DateRange range)
+    implements AnalysisRequest {
 
   public QueryIntent {
     metrics = List.copyOf(metrics);

@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.garmin.analytics.chat.GarminChatApplication;
 import com.garmin.analytics.chat.ai.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
+import com.garmin.analytics.chat.analytics.AnalysisDispatcher;
+import com.garmin.analytics.chat.analytics.AnalysisHandler;
 import com.garmin.analytics.chat.analytics.GarminAnalyticsService;
 import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.config.GarminChatProperties;
@@ -44,6 +46,10 @@ class ChatConfigurationIT {
       assertThat(context).hasSingleBean(ChatModelAvailability.class);
       assertThat(context).hasSingleBean(DailySummaryRepository.class);
       assertThat(context).hasSingleBean(GarminAnalyticsService.class);
+      assertThat(context).hasSingleBean(AnalysisDispatcher.class);
+      assertThat(context).hasSingleBean(AnalysisHandler.class);
+      assertThat(context.getBean(AnalysisHandler.class))
+          .isSameAs(context.getBean(GarminAnalyticsService.class));
       assertThat(context).hasSingleBean(PromptBudget.class);
       assertThat(context.getBean(HttpClientProperties.class).getReadTimeout())
           .isEqualTo(Duration.ofSeconds(300));
