@@ -125,14 +125,16 @@ Surefire discovers isolated `*Test` classes with `mvn test`. Failsafe discovers
 | Suite | Classes | Boundary |
 | --- | --- | --- |
 | Unit | `ChatModelAvailabilityOllamaImplTest`, `PromptBudgetTest`, `RoutingSchemaTest`, `ChatRequestExecutorTest` | Model availability, budgets, routing schema and request execution in isolation |
-| Unit | `GarminAnalyticsServiceTest`, `DailySummaryRepositoryPostgresImplTest`, `PostgresMetricAggregationTest` | Scalar validation or repository bindings with stubbed dependencies |
+| Unit | `AnalysisDispatcherTest`, `GarminScalarAggregationTest`, `DailySummaryRepositoryPostgresImplTest`, `PostgresMetricAggregationTest` | Dispatch, scalar validation and repository bindings with stubbed dependencies |
 | Offline integration | `ChatConfigurationIT`, `GarminChatControllerIT`, `GarminChatFlowIT`, `GarminChatServiceIT`, `ChatDiagnosticsIT`, `ProductionEvaluationContractIT` | Spring configuration, MVC, application flow, diagnostics and evaluation contracts with fake external boundaries |
 | PostgreSQL integration | `PostgresMetricAggregationIT` | Production aggregation SQL and reader behavior against explicitly configured PostgreSQL |
 
 On Java 25 before the split, `mvn -B -f garmin-chat/backend/pom.xml clean verify`
 passed 169 backend cases and skipped 12 PostgreSQL test methods. After the
-split the same command runs 65 unit and 104 offline integration cases. The
-database suite is excluded from default discovery.
+split, before the architecture changes, the same command passed 65 unit and
+104 offline integration cases. Default test discovery excludes the database
+suite. General chat CI and source static analysis are tracked in
+[#71](https://github.com/andreysirak/garmin-ai-analytics/issues/71).
 
 PostgreSQL Failsafe runs select only the `postgres` tag. Supply
 `GARMIN_CHAT_TEST_DB_URL`, `GARMIN_CHAT_TEST_DB_USERNAME` and

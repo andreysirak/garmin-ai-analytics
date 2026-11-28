@@ -10,8 +10,19 @@ Airflow schedules independent Java 25 ingestion jobs in Kubernetes Pods. Authent
 
 ![Planned AI workflow: classify a question, clarify or reject unsupported requests, validate parameters, query PostgreSQL, and explain supported facts](images/planned-ai-workflow.png)
 
-The model interprets questions; PostgreSQL calculates the facts. Structured routing, Java validation, parameterized SQL scalar aggregates and an evidence-based explanation prompt are implemented. Separate fact presentation, explanation checking and fallback are planned; real-model reliability remains an active work item ([#66](https://github.com/andreysirak/garmin-ai-analytics/issues/66)).
+The model interprets questions and PostgreSQL calculates the facts. Within a
+single request deadline, `GarminChatServiceImpl` routes the question and either
+returns clarification or unsupported guidance, or dispatches a validated
+analytical request. The dispatcher selects a handler by validated Java type.
+Only Garmin scalar aggregation is registered. That handler owns Garmin date
+and metric rules, queries the read-only PostgreSQL adapter and verifies the
+result before the service requests a grounded explanation.
 
+See the [Garmin Chat analytics reference](../garmin-chat/docs/analytics-reference.md)
+and [dispatch ADR](decisions/0003-chat-analytics-dispatch.md) for the current
+implementation. Separate fact presentation, explanation checking and fallback
+remain planned. Real-model reliability is tracked in
+[#66](https://github.com/andreysirak/garmin-ai-analytics/issues/66).
 
 PostgreSQL persistence across kind recreation is configured under
 [database storage](database-storage.md): separate Mac-backed directories, static

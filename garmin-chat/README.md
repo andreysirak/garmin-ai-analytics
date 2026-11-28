@@ -28,10 +28,11 @@ sleep-quality score.
 
 1. Spring AI sends the question, metric catalog and server reference date/timezone
    to Ollama. The model selects `ANALYZE`, `CLARIFY` or `UNSUPPORTED`.
-2. Java validates that decision. Clarifications and unsupported requests return
-   without querying the database.
-3. For an accepted analysis, Java executes fixed, parameterized, read-only SQL
-   for the server-configured profile. PostgreSQL returns values and coverage.
+2. Java validates the decision. Clarifications and unsupported requests return
+   without querying the database. An accepted selection becomes a typed request.
+3. `GarminChatServiceImpl` dispatches the request to the registered scalar handler.
+   It executes fixed, parameterized, read-only SQL for the server-configured
+   profile and verifies the returned values and coverage.
 4. The model explains the compact evidence. If no numeric readings are available,
    the backend returns a no-data answer without a second inference call.
 

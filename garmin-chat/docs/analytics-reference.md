@@ -84,18 +84,23 @@ dividing sleep seconds by 3600. Decimal precision is retained without Java
 rounding. Numeric strings, booleans, arrays and objects are invalid types.
 Numeric plausibility or medical interpretation is outside this query's scope.
 
-The legacy full-summary repository method remains available, but the chat
-service calls only aggregation. The React interface is unchanged.
-
 ## Analytics execution, evidence and context budget
 
-Java executes accepted selections directly through `GarminAnalyticsService`.
-The service checks field and operation allowlists, compatibility, periods and
-query range before PostgreSQL, then validates the returned metrics, operation,
-units, dates and coverage. Repository errors remain database failures, never
-model input. The existing tool adapter is retained for future tool-driven flows;
-the routed scalar workflow does not register callbacks or a tool-loop advisor.
-Unexpected tool calls during explanation are rejected without dispatching them.
+`GarminChatServiceImpl` is the application entry point. It runs the request
+under one deadline and consumes the sealed outcomes from `QuestionRouter`.
+The Garmin router gives Ollama a native structured-output schema through
+Spring AI and strictly decodes and validates the returned selection.
+`GarminScalarAggregation` checks the metric catalog, calculations and date
+range before the router can construct an executable `QueryIntent`.
+
+For an analysis, `AnalysisDispatcher` selects the Spring-managed handler
+registered for that exact request type. Only scalar aggregation is registered.
+The handler uses the server-configured profile and fixed, parameterized
+PostgreSQL SQL, then checks returned metric order, calculation, units, dates and
+coverage. Repository errors remain database failures. The router and explanation
+both call `SpringAiChatTurns`, which uses `ChatClient` and a per-turn advisor
+to enforce the request deadline and record diagnostics. Tool execution is
+disabled and unexpected model tool calls are rejected.
 
 Named periods require only their type. `LAST_N_DAYS` additionally needs `days`;
 `EXPLICIT` needs `startDate` and `endDate`. Omitted auxiliary fields use neutral
@@ -111,7 +116,8 @@ In-flight HTTP and JDBC operations remain subject to their own timeouts.
 A client disconnect on the synchronous servlet endpoint may only be noticed
 when the server writes the response.
 
-The analytics service returns `QueryEvidence`, for example (synthetic):
+The scalar handler returns `QueryEvidence` with a separate date caption and
+optional no-data message. The payload below uses synthetic values.
 
 ```json
 {
@@ -129,11 +135,14 @@ The analytics service returns `QueryEvidence`, for example (synthetic):
 ```
 
 The explanation model gets the original question and the complete verified
-`QueryEvidence` in a separate system message. It is instructed to use supplied values, identify partial totals
-and explain coverage, including missing readings and valid zeros.
+`QueryEvidence` in a separate system message. It is instructed to use supplied
+values, identify partial totals and explain coverage, including missing readings
+and valid zeros. When there are no numeric readings, the service returns the
+no-data message with the selected date caption and ends the request after one
+model turn.
 
-Before each inference turn, `PromptBudget` counts UTF-8 bytes for the messages,
-routing schema, tool definition, arguments and result, using one estimated token per byte.
+Before each inference turn, `PromptBudget` estimates one token per UTF-8 byte
+of the messages and the routing schema when present.
 It also reserves 512 tokens for template overhead and `chat.responseTokens`
 for output. Oversized questions stop before Ollama and SQL. If the conversation
 including evidence exceeds the budget, the backend requests a shorter question
@@ -155,17 +164,20 @@ The backend uses packages under `com.garmin.analytics.chat`.
 | `controller` | HTTP validation and error responses |
 | `service` | Chat use-case entry point |
 | `execution` | Request correlation, deadline and cancellation |
-| `ai` | ChatClient conversation, model transport, availability and per-turn checks |
-| `ai.routing` | Structured decision decoding and validation |
+| `ai` | Model transport, per-turn advisor, evidence explanation and answer completion |
+| `ai.routing` | Routing contract, Garmin structured output and validation |
 | `ai.prompt` | Prompt assembly from resources and context budgeting |
-| `ai.tool` | Routed analytics execution and retained tool adapters |
-| `analytics` | Business validation, date resolution and evidence assembly |
+| `analytics` | Domain-neutral request, handler, evidence and dispatch contracts |
+| `analytics.garmin` | Scalar validation, date resolution and evidence assembly |
 | `repository` | Fixed SQL, bound parameters and result mapping |
 | `model` | Shared records and metric catalog |
 | `diagnostics` | Opt-in structured diagnostics |
 | `config` | Application and transport wiring |
 
-Application contracts live in their owning package. Their implementations
-live in its `impl` subpackage and use the contract name, an optional technology
-qualifier, and the `Impl` suffix. For example, `DailySummaryRepository` is
-implemented by `repository.impl.DailySummaryRepositoryPostgresImpl`.
+The [dispatch ADR](../../docs/decisions/0003-chat-analytics-dispatch.md) describes
+the extension boundary and why a new capability needs an explicit routing
+schema and validation change. Verification of model-generated prose and a
+deterministic fallback for incorrect explanations remain follow-up work.
+Routing reliability is tracked in [#66](https://github.com/andreysirak/garmin-ai-analytics/issues/66).
+The legacy full-summary repository method remains available to existing callers.
+The chat request path uses only the aggregation method.

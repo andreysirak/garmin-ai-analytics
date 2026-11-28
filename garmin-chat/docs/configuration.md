@@ -25,8 +25,10 @@ within the selected model's supported window and available memory.
 
 Ollama publishes a [tool-enabled template for this exact tag](https://ollama.com/library/qwen2.5:1.5b-instruct-q4_K_M/blobs/eb4402837c78).
 The installed model must advertise `tools` through `/api/show`. The library
-template and capability check establish support for the protocol. Accuracy of
-tool selection, arguments and the final answer still needs live verification.
+template and availability check establish compatibility with the configured
+model. The routed workflow uses native structured output with tool execution
+disabled. Live evaluations measure whether the route, selected inputs and
+final explanation are correct.
 
 CPU inference can take time even with compact evidence. A supported question can
 require two inference turns: routing and evidence explanation. These calls, the
