@@ -9,7 +9,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /** An executable, validated scalar query; profile selection remains server-side. */
-public record QueryIntent(List<Metric> metrics, Aggregation aggregation, DateRange range) {
+public record QueryIntent(
+    List<Metric> metrics, Aggregation aggregation, DateRange range) {
 
   public QueryIntent {
     metrics = List.copyOf(metrics);

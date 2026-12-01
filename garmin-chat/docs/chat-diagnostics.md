@@ -1,18 +1,22 @@
 # Chat diagnostics and local model evaluation (#66)
 
-These diagnostics cover routing, server-controlled analytics and evidence explanation. Live Ollama and
-SQL-backed evaluation is still required on the owner's local cluster.
+These diagnostics cover routing, server-controlled analytics and evidence
+explanation. Evaluate live Ollama answer quality separately.
 
 ## Normal operation
 
 Each request gets a generated `request_id` in logging MDC, shared across
-the HTTP thread and the conversation worker. Follow it through `chat_started`,
+the HTTP thread and the request worker. Follow it through `chat_started`,
 `model_started` and `model_completed` for each turn, `sql_completed`,
-`tool_execution` and `chat_completed`. Tool events report the registered name,
-outcome and duration. `chat_routing` logs the proposed route, validation
-outcome and routing duration. `chat_route_selected` logs the effective route.
+and `chat_completed`. `chat_routing` logs the proposed route, validation
+outcome (`PASS` or `FAIL`) and duration. `chat_intent_evaluation` reports an
+eligible intent repair. `chat_route_selected` logs the validated outcome.
+`chat_explanation_evaluation` logs each attempt, its outcome, and safe feedback.
+A `verified_fallback` completion reports a deterministic explanation.
 `chat_completion` records the final outcome and evidence availability, and
 the request summary records total latency and model-call count.
+The existing event names and `route` fields are retained for trace compatibility.
+They describe intent resolution in the fixed chain.
 
 Normal logs include prompt character counts, context and response budgets, a
 SHA-256 fingerprint of system instructions, the SQL query name, catalog metric
@@ -45,10 +49,10 @@ as logging/rollover occurs, not by an independent deletion timer.
 
 Each trace event is one JSON-escaped line with the same request ID:
 
-- `model_request`: turn number, messages, options and tool definition.
-- `model_response`: turn number and assistant message, including any tool calls.
+- `model_request`: turn number, messages, model options and callback definitions (empty for this flow).
+- `model_response`: turn number and assistant message, including any tool calls proposed by the model.
 - `sql_request`: validated query with catalog metrics and resolved inclusive dates.
-- `sql_evidence`: tool values and coverage.
+- `sql_evidence`: verified scalar values and coverage.
 
 These files contain **personal health information and user-supplied text**.
 They do not intentionally include configuration Secrets, database credentials,
@@ -140,14 +144,15 @@ Record undecodable output or a response outside the wire contract as
 `invalid_analytics_arguments`. In a separate evaluation column, record
 **semantic mismatch** if a contract-valid decision misreads the question,
 such as asking for dates already given or substituting steps for productivity.
-The backend's `accepted` event indicates validation success only. Use the
+A `PASS` for intent indicates validation success only. Use the
 original question and the private routing trace to assess relevance.
 
 Check malformed routing, contradictory periods, unexpected explanation tool calls, database
 failure and timeout with the offline mocked cases. Model behavior on the live
 cluster is **pending**. Record routing latency separately and compare total
 latency and model-call count with the previous flow. Analytical requests now
-make up to two model calls under the same request deadline.
+make up to four model calls under the same request deadline, including up to
+one revision at each stage.
 
 Independently check accepted ranges in PostgreSQL using the configured reader
 and the resolved dates. Reproduce SUM/AVG/MIN/MAX and numeric-only coverage from
@@ -158,7 +163,7 @@ answers or use the service result itself as the reference. Preserve missing,
 null, wrong-type and zero distinctions. Sleep is the daily-summary clipped
 `sleepingSeconds` field, not primary overnight sleep or sleep quality.
 
-For each repetition, record the expected and actual tool selection, resolved dates,
+For each repetition, record the expected and actual route and selection, resolved dates,
 SQL-checked value and coverage, explanation correctness, stage/total latency,
 usage if available, and failure classification. Record CPU/memory separately
 with your normal cluster monitoring. Include cold versus warm runs; compare

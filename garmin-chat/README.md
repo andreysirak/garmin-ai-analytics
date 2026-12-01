@@ -26,23 +26,19 @@ sleep-quality score.
 
 ## How it works
 
-1. Spring AI sends the question, metric catalog and server reference date/timezone
-   to Ollama. The model selects `ANALYZE`, `CLARIFY` or `UNSUPPORTED`.
-2. Java validates that decision. Clarifications and unsupported requests return
-   without querying the database.
-3. For an accepted analysis, Java executes fixed, parameterized, read-only SQL
-   for the server-configured profile. PostgreSQL returns values and coverage.
-4. The model explains the compact evidence. If no numeric readings are available,
-   the backend returns a no-data answer without a second inference call.
+1. Spring AI asks Ollama to extract structured intent from the question.
+2. Java validates the selection. Clarification and unsupported requests end
+   before the database. An eligible incomplete date range can be repaired once.
+3. The fixed chain runs parameterized, read-only SQL for the server-configured
+   profile and verifies the returned values, units, dates and coverage.
+4. The model generates an explanation from verified facts. Java checks the
+   claims, allows one revision if appropriate, and renders the facts itself
+   if the revision fails. No-data responses skip explanation.
 
-The model does not generate SQL. Raw summaries and profile IDs stay on the
-server. Missing readings remain distinct from a recorded zero. Schema-valid
-routing and an evidence prompt do not by themselves establish a correct answer.
-
-See the [analytics reference](docs/analytics-reference.md) for parameter validation,
-date semantics, coverage categories, deadlines, context budgeting and package
-responsibilities. The broader [planned AI workflow](../docs/architecture.md#planned-ai-workflow)
-includes further answer checks that are not implemented yet.
+See the [workflow diagram](../docs/architecture.md#garmin-chat-workflow)
+and [analytics reference](docs/analytics-reference.md) for the validation and
+deadline rules. Live Ollama evaluations measure whether the model understands
+the question and how often it produces an acceptable first response.
 
 ## Supported questions and data
 

@@ -1,24 +1,29 @@
 package com.garmin.analytics.chat.support;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.garmin.analytics.chat.ai.ChatCompletion;
-import com.garmin.analytics.chat.ai.ChatModelAvailability;
-import com.garmin.analytics.chat.ai.ChatModelTurnAdvisor;
-import com.garmin.analytics.chat.ai.impl.GarminChatConversationSpringAiImpl;
+import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer;
+import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer;
+import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator;
+import com.garmin.analytics.chat.ai.intent.IntentExtractor;
+import com.garmin.analytics.chat.ai.intent.IntentRefinement;
+import com.garmin.analytics.chat.ai.intent.IntentValidator;
+import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
+import com.garmin.analytics.chat.ai.model.ChatModelTurnAdvisor;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
-import com.garmin.analytics.chat.ai.routing.GarminRequestRouter;
-import com.garmin.analytics.chat.ai.routing.RoutingDecisionValidator;
-import com.garmin.analytics.chat.ai.tool.GarminAnalysisWorkflow;
-import com.garmin.analytics.chat.analytics.GarminAnalyticsService;
-import com.garmin.analytics.chat.analytics.impl.GarminAnalyticsServiceImpl;
+import com.garmin.analytics.chat.analytics.garmin.EvidenceValidator;
+import com.garmin.analytics.chat.analytics.garmin.MetricAggregationService;
 import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.config.GarminChatProperties;
+import com.garmin.analytics.chat.config.OllamaChatConfiguration;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
 import com.garmin.analytics.chat.execution.ChatRequestExecutor;
 import com.garmin.analytics.chat.model.DailySummary;
 import com.garmin.analytics.chat.model.DataCoverage;
 import com.garmin.analytics.chat.model.MetricAggregation;
+import com.garmin.analytics.chat.model.QueryEvidence;
 import com.garmin.analytics.chat.model.QueryIntent;
 import com.garmin.analytics.chat.repository.DailySummaryRepository;
 import com.garmin.analytics.chat.service.GarminChatService;
@@ -60,11 +65,6 @@ public final class ChatTestSupport {
 
   private ChatTestSupport() {}
 
-  public static GarminAnalyticsService analytics(DailySummaryRepository repository,
-      GarminChatProperties properties, Clock clock) {
-    return new GarminAnalyticsServiceImpl(repository, properties, clock, new ChatDiagnostics(JSON));
-  }
-
   public static GarminChatService service(DailySummaryRepository repository, ChatModel model)
       throws IOException {
     return service(repository, model, () -> ChatModelAvailability.Status.AVAILABLE,
@@ -78,19 +78,36 @@ public final class ChatTestSupport {
     var prompts = new GarminChatPromptFactory(properties,
         new ClassPathResource("prompts/garmin-chat-system.txt"),
         new ClassPathResource("prompts/period-selection-rules.txt"),
-        new ClassPathResource("prompts/garmin-routing-system.txt"),
+        new ClassPathResource("prompts/garmin-intent-extraction-system.txt"),
         new ClassPathResource("prompts/garmin-answer-instructions.txt"));
-    var analytics = analytics(repository, properties, CLOCK);
-    var modelTurn = new ChatModelTurnAdvisor(budget, properties, new ChatDiagnostics(JSON));
+    var diagnostics = new ChatDiagnostics(JSON);
+    var configuration = new OllamaChatConfiguration();
+    var chatClient = configuration.garminChatClient(ChatClient.builder(model),
+        new ChatModelTurnAdvisor(properties, diagnostics));
     var completion = new ChatCompletion();
-    var router = new GarminRequestRouter(ChatClient.builder(model), availability, modelTurn,
-        new RoutingDecisionValidator(), analytics, JSON);
-    var workflow = new GarminAnalysisWorkflow(ChatClient.builder(model), prompts, analytics, budget,
-        modelTurn, completion);
-    var conversation = new GarminChatConversationSpringAiImpl(prompts, analytics,
-        budget, router, workflow, completion);
+    var intentModelExecutor = configuration.intentModelExecutor(chatClient, properties, budget);
+    var extractor = new IntentExtractor(intentModelExecutor, availability, prompts, JSON);
+    var validator = new IntentValidator(properties, CLOCK);
+    var explanationModelExecutor =
+        configuration.explanationModelExecutor(chatClient, properties, budget);
+    var explainer = new EvidenceExplainer(explanationModelExecutor, prompts);
+    var evaluator = new EvaluatorOptimizer(new ExplanationEvaluator(), explainer);
     return new GarminChatServiceImpl(new ChatRequestExecutor(new ChatExecutionProperties(timeout)),
-        conversation);
+        extractor, validator, new IntentRefinement(extractor, validator),
+        new MetricAggregationService(repository, diagnostics), new EvidenceValidator(diagnostics),
+        explainer, evaluator, completion);
+  }
+
+  public static String verifiedExplanation(Prompt prompt) {
+    try {
+      // The outbound evidence includes derived coverage properties in addition to record fields.
+      QueryEvidence evidence = JSON.readerFor(QueryEvidence.class)
+          .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+          .readValue(toolEvidence(prompt));
+      return new ChatCompletion().fallback(evidence).answer();
+    } catch (IOException failure) {
+      throw new AssertionError("Missing verified evidence", failure);
+    }
   }
 
   public static ChatModel model(String arguments, Function<Prompt, ChatResponse> answer) {
@@ -98,10 +115,10 @@ public final class ChatTestSupport {
   }
 
   public static ChatModel routed(String selection, ChatModel model) {
-    return prompt -> routing(prompt) ? response(analyze(selection)) : model.call(prompt);
+    return prompt -> isIntentRequest(prompt) ? response(analyze(selection)) : model.call(prompt);
   }
 
-  public static boolean routing(Prompt prompt) {
+  public static boolean isIntentRequest(Prompt prompt) {
     return prompt.getOptions() instanceof OllamaChatOptions options && options.getFormat() != null;
   }
 

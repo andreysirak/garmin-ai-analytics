@@ -1,14 +1,14 @@
 # Garmin chat analytics reference
 
-The current scalar workflow uses model-generated routing, Java validation,
-parameterized SQL and a second model call for evidence explanation. These are
-implementation contracts; they are not a guarantee of real-model answer quality.
+The scalar workflow uses structured intent extraction, Java validation,
+parameterized SQL and evidence-checked explanation.
 
 [Chat overview](../README.md) · [Setup](setup.md) · [Verification](testing.md)
 
 ## Analytics selection contract
 
-The router selects these parameters; Java executes them through the analytics service:
+The model proposes metric, calculation and period fields. Java validates them
+before calling the aggregation service.
 
 ```json
 {
@@ -84,18 +84,27 @@ dividing sleep seconds by 3600. Decimal precision is retained without Java
 rounding. Numeric strings, booleans, arrays and objects are invalid types.
 Numeric plausibility or medical interpretation is outside this query's scope.
 
-The legacy full-summary repository method remains available, but the chat
-service calls only aggregation. The React interface is unchanged.
-
 ## Analytics execution, evidence and context budget
 
-Java executes accepted selections directly through `GarminAnalyticsService`.
-The service checks field and operation allowlists, compatibility, periods and
-query range before PostgreSQL, then validates the returned metrics, operation,
-units, dates and coverage. Repository errors remain database failures, never
-model input. The existing tool adapter is retained for future tool-driven flows;
-the routed scalar workflow does not register callbacks or a tool-loop advisor.
-Unexpected tool calls during explanation are rejected without dispatching them.
+`GarminChatServiceImpl` runs a fixed Chain Workflow. `IntentExtractor` uses
+Spring AI and Ollama's native structured-output schema. `IntentValidator`
+checks the response shape, metric/calculation compatibility and dates.
+Clarification uses server-authored wording for the validated target.
+Unsupported requests return the existing guidance.
+
+An otherwise valid explicit period missing exactly one endpoint may be
+revised once. A repaired analysis must keep its metric list, calculation,
+period type and supplied date. Both dates must appear as ISO tokens in the
+question, and the entire revision must pass validation. Malformed payloads,
+unsupported operations and invalid complete periods end before SQL.
+
+`MetricAggregationService` calls the existing fixed, parameterized SQL for
+the server-configured profile. `EvidenceValidator` verifies the result before
+the model sees it. Intent and explanation each have a configured
+`ChatModelExecutor` backed by the shared Spring AI `ChatClient`. The executor
+attaches the request context and returns normalized text, truncation and
+tool-call status. The advisor handles call accounting and diagnostics.
+Unexpected tool calls are rejected.
 
 Named periods require only their type. `LAST_N_DAYS` additionally needs `days`;
 `EXPLICIT` needs `startDate` and `endDate`. Omitted auxiliary fields use neutral
@@ -111,7 +120,8 @@ In-flight HTTP and JDBC operations remain subject to their own timeouts.
 A client disconnect on the synchronous servlet endpoint may only be noticed
 when the server writes the response.
 
-The analytics service returns `QueryEvidence`, for example (synthetic):
+Verified `QueryEvidence` supplies the response dates and data coverage.
+The payload below uses synthetic values.
 
 ```json
 {
@@ -128,17 +138,27 @@ The analytics service returns `QueryEvidence`, for example (synthetic):
 }
 ```
 
-The explanation model gets the original question and the complete verified
-`QueryEvidence` in a separate system message. It is instructed to use supplied values, identify partial totals
-and explain coverage, including missing readings and valid zeros.
+The explanation prompt contains the original question and the complete
+verified evidence JSON. The evaluator accepts supported factual paraphrases.
+It parses readings and calculation names, checks units and decimal values,
+resolves the period against the same request reference date, and verifies
+coverage for each metric. It also checks any stated missing or invalid data
+counts. An incomplete total must be labeled partial. A candidate with an
+extra claim or an omitted fact receives feedback and at most one revision.
+If verification still fails, the application returns a deterministic
+summary. Tool calls end the request with the existing controlled response.
+The checker accepts a limited set of English phrasings. It may reject valid
+wording outside those forms.
 
-Before each inference turn, `PromptBudget` counts UTF-8 bytes for the messages,
-routing schema, tool definition, arguments and result, using one estimated token per byte.
+A request with no numeric readings returns the existing no-data message
+and selected dates without an explanation turn.
+
+Before each inference turn, `PromptBudget` estimates one token per UTF-8 byte
+of the messages and the routing schema when present.
 It also reserves 512 tokens for template overhead and `chat.responseTokens`
-for output. Oversized questions stop before Ollama and SQL. If the conversation
-including evidence exceeds the budget, the backend requests a shorter question
-or fewer metrics and the final model turn is skipped. The evidence is passed
-intact when it fits.
+for output. Oversized questions stop before Ollama and SQL. If the first explanation prompt exceeds the budget, the backend requests a
+shorter question or fewer metrics. If only the revision prompt exceeds the
+budget, Java returns a deterministic answer from the verified facts.
 
 `POST /api/chat` accepts `{"message":"..."}` and returns `answer`, `startDate`
 and `endDate`. Dates come from successfully executed evidence and describe
@@ -153,19 +173,20 @@ The backend uses packages under `com.garmin.analytics.chat`.
 | Package | Responsibility |
 | --- | --- |
 | `controller` | HTTP validation and error responses |
-| `service` | Chat use-case entry point |
+| `service.impl` | Fixed application workflow in `GarminChatServiceImpl` |
 | `execution` | Request correlation, deadline and cancellation |
-| `ai` | ChatClient conversation, model transport, availability and per-turn checks |
-| `ai.routing` | Structured decision decoding and validation |
+| `ai` | Application response formatting |
+| `ai.model` | Per-call execution, advisor, transport and availability contracts |
+| `ai.model.impl` | Ollama metadata and health integration |
+| `ai.explanation` | Explanation generation, deterministic evaluation and bounded revision |
+| `ai.intent` | Structured intent extraction, validation and missing-date repair |
 | `ai.prompt` | Prompt assembly from resources and context budgeting |
-| `ai.tool` | Routed analytics execution and retained tool adapters |
-| `analytics` | Business validation, date resolution and evidence assembly |
+| `analytics.garmin` | Scalar execution and evidence verification |
 | `repository` | Fixed SQL, bound parameters and result mapping |
 | `model` | Shared records and metric catalog |
 | `diagnostics` | Opt-in structured diagnostics |
-| `config` | Application and transport wiring |
+| `config` | Application wiring, task options and native Ollama schema configuration |
 
-Application contracts live in their owning package. Their implementations
-live in its `impl` subpackage and use the contract name, an optional technology
-qualifier, and the `Impl` suffix. For example, `DailySummaryRepository` is
-implemented by `repository.impl.DailySummaryRepositoryPostgresImpl`.
+See the [Chain Workflow ADR](../../docs/decisions/0004-chat-chain-workflow.md)
+for the extension boundary and current live-model risks. The legacy full-summary
+repository method remains available to existing callers. Chat uses aggregation.

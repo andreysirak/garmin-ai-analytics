@@ -1,6 +1,6 @@
 package com.garmin.analytics.chat.controller;
 
-import com.garmin.analytics.chat.ai.exception.ChatModelUnavailableException;
+import com.garmin.analytics.chat.ai.model.exception.ChatModelUnavailableException;
 import com.garmin.analytics.chat.execution.exception.ChatRequestInterruptedException;
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
 import org.springframework.dao.DataAccessException;

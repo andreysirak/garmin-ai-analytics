@@ -91,15 +91,21 @@ The [evaluation guide](../../ai-evaluation-framework/README.md) separates offlin
 real-model routing/explanation trials and synthetic application-path captures.
 The [catalogue](../../ai-evaluation-framework/TEST-CASES.md) lists stable scenarios and expected
 behaviour. Start with `make chat-eval-test`; a passing offline suite does not
-establish model answer quality. Live runs require already-running services and
+establish model answer quality. The runtime evaluator verifies candidates before the application returns
+them. The standalone runner replays independent, frozen prompts and cases.
+Use its synthetic application mode to measure the revised end-to-end flow
+and compare with the same model, settings, fixture and case IDs.
+Live runs require already-running services and
 explicit output directories. Follow the guide for evidence review and comparison.
 
 ## Offline verification
 
 ```sh
 export JAVA_HOME=$(/usr/libexec/java_home -v 25)  # macOS; select Java 25 on other OSes
-mvn -B -ntp -f garmin-chat/backend/pom.xml \
-  -Dtest='*Test,!PostgresMetricAggregationDatabaseTest' clean test
+make chat-unit-test
+make chat-integration-test
+# Clean build with both offline suites:
+mvn -B -ntp -f garmin-chat/backend/pom.xml clean verify
 npm --prefix garmin-chat/frontend ci
 npm --prefix garmin-chat/frontend test
 npm --prefix garmin-chat/frontend run build
@@ -117,16 +123,42 @@ questions and evidence. Budget tests include system text, JSON, question, respon
 reserve and non-Latin text. Configuration, React, Helm render, model setup and
 Make sequencing checks remain offline. No Git write operations are performed.
 
-The PostgreSQL aggregation suite is opt-in. Set `GARMIN_CHAT_TEST_DB_URL`
-(normally `jdbc:postgresql://127.0.0.1:5432/garmin_analytics`),
-`GARMIN_CHAT_TEST_DB_USERNAME` and `GARMIN_CHAT_TEST_DB_PASSWORD` privately from
-the existing reader Secret. Set `GARMIN_CHAT_TEST_PROFILE_ID` from its
-`profile-id` key to include comparison against backfilled data, then run:
+Surefire discovers isolated `*Test` classes with `mvn test`. Failsafe discovers
+`*IT` classes in the `integration` package with `mvn verify`.
+
+| Suite | Classes | Boundary |
+| --- | --- | --- |
+| Unit | `ChatModelAvailabilityOllamaImplTest`, `ChatModelExecutorTest`, `PromptBudgetTest`, `IntentOutputSchemaTest`, `ChatRequestExecutorTest` | Model availability, budgets, intent schema and request execution in isolation |
+| Unit | `ExplanationEvaluatorTest`, `EvaluatorOptimizerTest`, `IntentValidatorTest`, `EvidenceValidatorTest`, `DailySummaryRepositoryPostgresImplTest`, `PostgresMetricAggregationTest` | Evaluation, timeout, intent and scalar evidence validation plus repository bindings with stubbed dependencies |
+| Offline integration | `ChatConfigurationIT`, `GarminChatControllerIT`, `GarminChatFlowIT`, `GarminChatServiceIT`, `ChatDiagnosticsIT`, `ProductionEvaluationContractIT`, `ChainWorkflowRefinementIT` | Spring configuration, MVC, fixed workflow, bounded revisions, cancellation, diagnostics and evaluation contracts with fake external boundaries |
+| PostgreSQL integration | `PostgresMetricAggregationIT` | Production aggregation SQL and reader behavior against explicitly configured PostgreSQL |
+
+On Java 25 before the split, `mvn -B -f garmin-chat/backend/pom.xml clean verify`
+passed 169 backend cases and skipped 12 PostgreSQL test methods. After the
+split, before the architecture changes, the same command passed 65 unit and
+104 offline integration cases. Default test discovery excludes the database
+suite. General chat CI and source static analysis are tracked in
+[#71](https://github.com/andreysirak/garmin-ai-analytics/issues/71).
+
+PostgreSQL Failsafe runs select only the `postgres` tag. Supply
+`GARMIN_CHAT_TEST_DB_URL`, `GARMIN_CHAT_TEST_DB_USERNAME` and
+`GARMIN_CHAT_TEST_DB_PASSWORD` privately for the test database and reader
+login. An explicit run fails when any of these is missing.
+`GARMIN_CHAT_TEST_PROFILE_ID` optionally enables comparison against rows already
+stored for that profile.
 
 ```sh
-mvn -B -ntp -f garmin-chat/backend/pom.xml \
-  -Dtest=PostgresMetricAggregationDatabaseTest test
+make chat-postgres-integration-test
+# Equivalent Maven invocation:
+mvn -B -ntp -f garmin-chat/backend/pom.xml -Pchat-postgres verify
 ```
+
+`make chat-eval-component-test` runs the production evaluation contract,
+HTTP flow, model setup and readiness, prompt budget, schema,
+deterministic evaluator and refinement tests. The synthetic evaluator replay reports the acceptance boundary in
+[ADR 0004](../../docs/decisions/0004-chat-chain-workflow.md#verification-and-evolution).
+It does not establish real-model accuracy or response latency. `make chat-eval-sql-test` runs the
+same PostgreSQL checks as `make chat-postgres-integration-test`.
 
 These tests perform SELECTs only. Synthetic rows replace just the staging
 relation in the production SQL, so no test table, database, container or data
@@ -145,3 +177,25 @@ mapping and the real Spring AI client with mocked JDBC and HTTP boundaries.
 For earlier test counts and their limitations, see the
 [historical verification note](../../docs/verification/0076-chat-checks-reference.md).
 Those results do not establish that the current revision passes.
+
+
+## Live Ollama structured output
+
+With Java 25 and the configured model already installed in a running Ollama
+instance, run the opt-in Failsafe profile:
+
+```sh
+mvn -B -ntp -f garmin-chat/backend/pom.xml -Pchat-live-ollama verify
+```
+
+Use the backend's `OLLAMA_BASE_URL` and `OLLAMA_MODEL` overrides when needed.
+The profile selects only `OllamaIntentSmokeIT`. It sends one synthetic
+question with the production intent schema and asserts the exact validated
+step-count intent through the strict parser and validator. It uses no
+database or Garmin data. An unreachable Ollama server, missing model, or
+incorrect response fails the requested check.
+
+This profile is separate from metadata readiness and default offline
+verification. A successful run checks the specific configured model and case.
+Use the standalone AI evaluation suite for broader runtime quality and
+latency measurements.

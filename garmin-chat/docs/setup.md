@@ -134,8 +134,11 @@ kubectl --context kind-garmin-ai-analytics -n garmin-analytics \
 
 The backend exposes `/actuator/health/ollamaModel` via its internal Service
 (port-forward backend 8081 for direct inspection). It reports available when
-Ollama shows the selected model and declares its tool capability. An unavailable
-or incompatible model yields HTTP 503 with `Retry-After: 10` and a safe reason.
+Ollama can inspect the selected model and the metadata does not explicitly
+rule out text generation. Missing capability metadata leaves compatibility
+unknown. The endpoint runs no inference. An unavailable or incompatible model
+yields HTTP 503 with `Retry-After: 10` and a safe reason. See
+[model readiness](configuration.md#model-readiness) for the live schema check.
 Database failures have a separate safe error. Kubernetes probes keep the backend able to explain model
 unavailability; Ollama server readiness permits setup before a model exists.
 An `Insufficient cpu` event means a scheduling reservation problem, not an
