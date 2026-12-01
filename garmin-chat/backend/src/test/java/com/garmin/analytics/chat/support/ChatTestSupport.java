@@ -95,7 +95,7 @@ public final class ChatTestSupport {
     return new GarminChatServiceImpl(new ChatRequestExecutor(new ChatExecutionProperties(timeout)),
         extractor, validator, new IntentRefinement(extractor, validator),
         new MetricAggregationService(repository, diagnostics), new EvidenceValidator(diagnostics),
-        explainer, evaluator, completion);
+        evaluator, completion);
   }
 
   public static String verifiedExplanation(Prompt prompt) {

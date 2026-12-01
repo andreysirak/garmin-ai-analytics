@@ -6,11 +6,12 @@ import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Evaluation;
 import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.model.QueryEvidence;
 import java.time.LocalDate;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-/** Evaluates an initial explanation and allows exactly one revision. */
+/** Generates and verifies an explanation, with at most one revision. */
 @Component
 public class EvaluatorOptimizer {
 
@@ -25,24 +26,32 @@ public class EvaluatorOptimizer {
     this.evidenceExplainer = evidenceExplainer;
   }
 
-  public ReviewedExplanation evaluateAndRevise(String question, QueryEvidence evidence,
-      LocalDate referenceDate, Candidate candidate, ChatExecutionContext executionContext) {
+  public ExplanationOutcome explain(String question, QueryEvidence evidence,
+      LocalDate referenceDate, ChatExecutionContext executionContext) {
+    var initial = evidenceExplainer.generateInitial(question, evidence, executionContext);
+    if (initial.isEmpty()) {
+      return new ExplanationOutcome.InitialContextLimit();
+    }
+
+    var candidate = initial.get();
     var assessment = assess(candidate, evidence, referenceDate, executionContext, 1);
-    if (assessment.evaluation() != Evaluation.NEEDS_IMPROVEMENT) {
-      return reviewed(candidate, assessment);
+    if (assessment.evaluation() == Evaluation.NEEDS_IMPROVEMENT) {
+      var revision = evidenceExplainer.revise(
+          question, evidence, assessment.feedback(), executionContext);
+      if (revision.isPresent()) {
+        var revised = revision.get();
+        return outcome(revised, assess(revised, evidence, referenceDate, executionContext, 2));
+      }
     }
-    var revision = evidenceExplainer.generate(
-        question, evidence, assessment.feedback(), executionContext);
-    if (revision.isEmpty()) {
-      return reviewed(candidate, assessment);
-    }
-    var revised = revision.get();
-    return reviewed(revised, assess(revised, evidence, referenceDate, executionContext, 2));
+    return outcome(candidate, assessment);
   }
 
-  private static ReviewedExplanation reviewed(Candidate candidate, Assessment assessment) {
-    return new ReviewedExplanation(assessment.evaluation(),
-        assessment.evaluation() == Evaluation.PASS ? candidate.text().strip() : null);
+  private static ExplanationOutcome outcome(Candidate candidate, Assessment assessment) {
+    return switch (assessment.evaluation()) {
+      case PASS -> new ExplanationOutcome.Verified(candidate.text().strip());
+      case NEEDS_IMPROVEMENT -> new ExplanationOutcome.FallbackRequired();
+      case FAIL -> new ExplanationOutcome.Rejected();
+    };
   }
 
   private Assessment assess(Candidate candidate, QueryEvidence evidence, LocalDate referenceDate,
@@ -55,5 +64,16 @@ public class EvaluatorOptimizer {
     return assessment;
   }
 
-  public record ReviewedExplanation(Evaluation evaluation, String verifiedText) {}
+  public sealed interface ExplanationOutcome {
+
+    record Verified(String text) implements ExplanationOutcome {
+      public Verified {
+        Objects.requireNonNull(text);
+      }
+    }
+
+    record FallbackRequired() implements ExplanationOutcome {}
+    record Rejected() implements ExplanationOutcome {}
+    record InitialContextLimit() implements ExplanationOutcome {}
+  }
 }

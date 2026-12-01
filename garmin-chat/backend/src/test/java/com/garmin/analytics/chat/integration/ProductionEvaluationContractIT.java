@@ -32,6 +32,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -130,23 +131,38 @@ class ProductionEvaluationContractIT {
          "coverage":{"expectedDays":7,"missingSummaryDays":0,"missingMetricDays":0,"nullMetricDays":0,
          "invalidTypeDays":0,"daysWithData":7,"zeroDays":0}}]}
         """, QueryEvidence.class);
-    var base = prompts.analysis("Total steps last week?", evidence);
-    var runtime = prompts.evaluatedAnalysis("Total steps last week?", evidence, "Return all facts.");
-    assertThat(runtime.getInstructions().getLast()).isEqualTo(base.getInstructions().getLast());
-    assertThat(runtime.getUserMessage()).isEqualTo(base.getUserMessage());
-    assertThat(runtime.getSystemMessage().getText())
-        .startsWith(base.getSystemMessage().getText())
-        .contains("verified period", "Return all facts.");
+    var question = "Total steps last week?";
+    var base = prompts.analysis(question, evidence);
+    var initial = prompts.initialExplanation(question, evidence);
+    var revision = prompts.reviseExplanation(question, evidence, "Return all facts.");
+    var initialSystem = base.getSystemMessage().getText() + "\n" + """
+        Report each requested metric with its calculation, exact value and unit, or say it has no
+        numeric readings. State the number of days with data out of the expected days for each metric.
+        Label incomplete totals as partial. State the verified period using ISO dates or its exact
+        relative name. Use short factual sentences. Avoid introductions, advice and inferences.
+        For example, say “Your average resting heart rate was [value] bpm [period], with data
+        available for [observed] of [expected] days.” Replace the placeholders with evidence.
+        For steps averages, “You averaged [value] steps per day [period]” also works.
+        """;
+    assertThat(initial.getInstructions()).containsExactly(new SystemMessage(initialSystem),
+        base.getUserMessage(), base.getInstructions().getLast());
+    assertThat(revision.getInstructions()).containsExactly(
+        new SystemMessage(initialSystem + "\nExplanation evaluation feedback: Return all facts."),
+        base.getUserMessage(), base.getInstructions().getLast());
+
     var configuration = new OllamaChatConfiguration();
     var chatClient = client(configuration, prompt -> {
       var options = (OllamaChatOptions) prompt.getOptions();
       assertThat(options.getInternalToolExecutionEnabled()).isFalse();
       assertThat(options.getFormat()).isNull();
+      assertThat(options.getNumPredict()).isEqualTo(PROPERTIES.responseTokens());
       return response("synthetic");
     }, new ChatDiagnostics(JSON));
     var modelExecutor = configuration.explanationModelExecutor(
         chatClient, PROPERTIES, new PromptBudget(PROPERTIES));
-    executor().execute(context -> modelExecutor.call(runtime, context));
+    for (var runtime : List.of(initial, revision)) {
+      executor().execute(context -> modelExecutor.call(runtime, context));
+    }
   }
 
   private AnalyticalIntent extract(String text, IntentValidator validator,

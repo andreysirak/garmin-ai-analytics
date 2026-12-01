@@ -282,16 +282,29 @@ class GarminChatServiceIT {
     assertThat(chat.answer("Average steps and sleep last week?").answer()).contains("3 of 7");
   }
 
-  @Test
-  void rejectsUnexpectedToolCallsDuringExplanationWithoutExecutingThem() throws IOException {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void rejectsUnexpectedToolCallsInEitherExplanationAttempt(boolean toolCallOnRevision)
+      throws IOException {
     when(repository.aggregate(any())).thenAnswer(call ->
         List.of(ChatTestSupport.result(call.getArgument(0), "0")));
     var call = new AssistantMessage.ToolCall("1", "function", "execute_sql", "{}");
-    var chat = service(repository, ChatTestSupport.routed(WEEK,
-        prompt -> ChatTestSupport.toolCalls(call)));
+    var attempts = new AtomicInteger();
+    var chat = service(repository, ChatTestSupport.model(WEEK, prompt -> {
+      int attempt = attempts.incrementAndGet();
+      if (toolCallOnRevision && attempt == 1) {
+        return response("An unverified explanation.");
+      }
+      return ChatTestSupport.toolCalls(call);
+    }));
+
     var answer = chat.answer("Total steps last week?");
-    assertThat(answer.answer()).contains("did not return a completed explanation");
+
+    assertThat(answer.answer()).isEqualTo(
+        "I retrieved Garmin readings but the model did not return a completed explanation.");
     assertThat(answer.startDate()).isEqualTo("2026-11-09");
+    assertThat(answer.endDate()).isEqualTo("2026-11-15");
+    assertThat(attempts.get()).isEqualTo(toolCallOnRevision ? 2 : 1);
     verify(repository).aggregate(any());
   }
 
