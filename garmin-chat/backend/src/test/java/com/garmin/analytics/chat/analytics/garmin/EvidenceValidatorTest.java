@@ -37,6 +37,31 @@ class EvidenceValidatorTest {
     assertThat(evidence.metrics().getFirst().coverage().zeroDays()).isEqualTo(7);
   }
 
+  @Test
+  void verifiesAndProjectsEachResultInRequestedMetricOrder() {
+    var query = new QueryIntent(List.of(Metric.TOTAL_STEPS, Metric.ACTIVE_KILOCALORIES),
+        Aggregation.SUM, range);
+    var steps = row(BigDecimal.ZERO, "steps", range, new DataCoverage(7, 0, 0, 0, 0, 7, 7));
+    var energy = new MetricAggregation(Metric.ACTIVE_KILOCALORIES, Aggregation.SUM,
+        null, "kcal", range, new DataCoverage(7, 0, 0, 7, 0, 0, 0));
+
+    var evidence = evidenceValidator.verify(query, List.of(steps, energy));
+
+    assertThat(evidence.metrics()).satisfiesExactly(
+        reading -> {
+          assertThat(reading.metric()).isEqualTo("totalSteps");
+          assertThat(reading.value()).isZero();
+        },
+        reading -> {
+          assertThat(reading.metric()).isEqualTo("activeKilocalories");
+          assertThat(reading.value()).isNull();
+          assertThat(reading.coverage().nullMetricDays()).isEqualTo(7);
+        });
+    assertThatThrownBy(() -> evidenceValidator.verify(query, List.of(energy, steps)))
+        .isInstanceOf(DataRetrievalFailureException.class)
+        .hasMessage("Garmin aggregation results do not match the query");
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"incomplete", "unit", "dates", "coverage", "missing-value"})
   void rejectsEvidenceThatDoesNotMatchTheQuery(String mismatch) {

@@ -41,6 +41,15 @@ public record PeriodSelection(
     }
   }
 
+  /** A missing endpoint can be repaired only when the other is a valid, nonfuture date. */
+  public boolean hasRepairableMissingEndpoint(LocalDate today) {
+    if (type != Type.EXPLICIT || days != 0 || startDate.isEmpty() == endDate.isEmpty()) {
+      return false;
+    }
+    String supplied = startDate.isEmpty() ? endDate : startDate;
+    return parseExplicitDate(supplied).filter(date -> !date.isAfter(today)).isPresent();
+  }
+
   private DateRange selectedRange(LocalDate today) {
     return switch (type) {
       case EXPLICIT -> explicitRange();
@@ -60,12 +69,24 @@ public record PeriodSelection(
   }
 
   private DateRange explicitRange() {
-    if (days != 0 || !ISO_DATE.matcher(startDate).matches()
-        || !ISO_DATE.matcher(endDate).matches()) {
+    if (days != 0) {
       return null;
     }
-    return new DateRange(LocalDate.parse(startDate),
-        LocalDate.parse(endDate));
+    var start = parseExplicitDate(startDate);
+    var end = parseExplicitDate(endDate);
+    return start.isPresent() && end.isPresent() ? new DateRange(start.get(), end.get()) : null;
+  }
+
+  private static Optional<LocalDate> parseExplicitDate(String value) {
+    if (!ISO_DATE.matcher(value).matches()) {
+      return Optional.empty();
+    }
+    try {
+      var date = LocalDate.parse(value);
+      return date.getYear() > 0 ? Optional.of(date) : Optional.empty();
+    } catch (DateTimeException invalidDate) {
+      return Optional.empty();
+    }
   }
 
   private DateRange rollingRange(LocalDate today) {

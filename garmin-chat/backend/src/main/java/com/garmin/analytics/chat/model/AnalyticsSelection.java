@@ -3,7 +3,7 @@ package com.garmin.analytics.chat.model;
 import com.garmin.analytics.chat.model.QueryIntent.Aggregation;
 import java.util.List;
 
-/** Parameters selected for the single supported scalar analytics tool. */
+/** Unvalidated metric, calculation and period parameters from model intent. */
 public record AnalyticsSelection(
     List<String> metrics, Aggregation aggregation, PeriodSelection period) {
 

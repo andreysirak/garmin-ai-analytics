@@ -3,12 +3,10 @@ package com.garmin.analytics.chat.ai.intent;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.model.AnalyticsSelection;
-import com.garmin.analytics.chat.model.PeriodSelection;
 import com.garmin.analytics.chat.model.QueryIntent.Aggregation;
 import com.garmin.analytics.chat.model.QueryIntent.Metric;
 import com.garmin.analytics.chat.model.QueryIntent;
 import java.time.Clock;
-import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,8 +20,6 @@ public class IntentValidator {
 
   private static final Logger log = LoggerFactory.getLogger(IntentValidator.class);
   private static final int MAX_CLARIFICATION_LENGTH = 240;
-  private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
-
   private static final Pattern ISO_DATE_TOKEN = Pattern.compile("\\b\\d{4}-\\d{2}-\\d{2}\\b");
 
   private final GarminChatProperties garminChatProperties;
@@ -73,7 +69,7 @@ public class IntentValidator {
     if (period == null) {
       throw invalidPeriod();
     }
-    if (isRepairablePeriod(period, referenceDate)) {
+    if (period.hasRepairableMissingEndpoint(referenceDate)) {
       throw new IncompletePeriod();
     }
     var range = period.resolve(referenceDate).orElseThrow(IntentValidator::invalidPeriod);
@@ -134,24 +130,6 @@ public class IntentValidator {
   private static InvalidAnalyticsRequest invalidPeriod() {
     return new InvalidAnalyticsRequest(
         "Please provide valid, ordered dates no later than today, or a clear relative period.");
-  }
-
-  // Only a missing endpoint in an otherwise valid explicit date pair is safe to revisit.
-  private static boolean isRepairablePeriod(PeriodSelection period, LocalDate today) {
-    if (period.type() != PeriodSelection.Type.EXPLICIT || period.days() != 0
-        || period.startDate().isEmpty() == period.endDate().isEmpty()) {
-      return false;
-    }
-    String supplied = period.startDate().isEmpty() ? period.endDate() : period.startDate();
-    if (!ISO_DATE.matcher(supplied).matches()) {
-      return false;
-    }
-    try {
-      LocalDate date = LocalDate.parse(supplied);
-      return date.getYear() > 0 && !date.isAfter(today);
-    } catch (DateTimeException invalidDate) {
-      return false;
-    }
   }
 
   private List<Metric> validateMetrics(List<String> fields, Aggregation aggregation) {

@@ -3,6 +3,7 @@ package com.garmin.analytics.chat.ai.intent;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.garmin.analytics.chat.ai.intent.IntentValidator.IncompletePeriod;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.model.AnalyticsSelection;
 import com.garmin.analytics.chat.model.DateRange;
@@ -79,6 +80,27 @@ class IntentValidatorTest {
     assertThatThrownBy(() -> intentValidator.validateSelection(new AnalyticsSelection(List.of("totalSteps"),
         Aggregation.SUM, new PeriodSelection(Type.EXPLICIT, start, end, 0)), referenceDate))
         .isInstanceOf(InvalidAnalyticsRequest.class);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"2024-02-29, ''", "'', 2026-11-16"})
+  void permitsRepairWhenExactlyOneValidExplicitEndpointIsMissing(String start, String end) {
+    var selection = new AnalyticsSelection(List.of("totalSteps"), Aggregation.SUM,
+        new PeriodSelection(Type.EXPLICIT, start, end, 0));
+
+    assertThatThrownBy(() -> intentValidator.validateSelection(selection, referenceDate))
+        .isExactlyInstanceOf(IncompletePeriod.class);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"'', '', 0", "2026-11-17, '', 0", "'', 2026-02-29, 0",
+      "0000-01-01, '', 0", "11-09, '', 0", "2026-11-09, '', 1"})
+  void rejectsInvalidIncompleteExplicitPeriodsWithoutRepair(String start, String end, int days) {
+    var selection = new AnalyticsSelection(List.of("totalSteps"), Aggregation.SUM,
+        new PeriodSelection(Type.EXPLICIT, start, end, days));
+
+    assertThatThrownBy(() -> intentValidator.validateSelection(selection, referenceDate))
+        .isExactlyInstanceOf(InvalidAnalyticsRequest.class);
   }
 
   @ParameterizedTest

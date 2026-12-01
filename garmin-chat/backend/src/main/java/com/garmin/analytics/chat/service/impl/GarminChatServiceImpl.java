@@ -8,7 +8,6 @@ import com.garmin.analytics.chat.ai.intent.IntentExtractor;
 import com.garmin.analytics.chat.ai.intent.IntentOutput;
 import com.garmin.analytics.chat.ai.intent.IntentRefinement;
 import com.garmin.analytics.chat.ai.intent.IntentValidator;
-import com.garmin.analytics.chat.ai.intent.IntentValidator.IncompletePeriod;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.analytics.garmin.EvidenceValidator;
 import com.garmin.analytics.chat.analytics.garmin.MetricAggregationService;
@@ -63,7 +62,7 @@ public class GarminChatServiceImpl implements GarminChatService {
     AnalyticalIntent intent = null;
     try {
       extracted = intentExtractor.extract(question, referenceDate, executionContext);
-      intent = validateOrRefineIntent(question, extracted, referenceDate, executionContext);
+      intent = intentRefinement.validateOrRevise(question, extracted, referenceDate, executionContext);
       log.info("chat_route_selected route={}", intent.getClass().getSimpleName());
     } catch (InvalidAnalyticsRequest rejected) {
       return chatCompletion.failed(rejected.getMessage(), null);
@@ -96,15 +95,5 @@ public class GarminChatServiceImpl implements GarminChatService {
       case ExplanationOutcome.Rejected ignored -> chatCompletion.unexpectedToolCall(evidence);
       case ExplanationOutcome.InitialContextLimit ignored -> chatCompletion.evidenceContextLimit(evidence);
     };
-  }
-
-  private AnalyticalIntent validateOrRefineIntent(String question, IntentOutput extracted,
-      LocalDate referenceDate, ChatExecutionContext executionContext) {
-    try {
-      return intentValidator.validate(extracted, referenceDate);
-    } catch (IncompletePeriod incomplete) {
-      return intentRefinement.revise(
-          question, referenceDate, extracted.selection(), incomplete, executionContext);
-    }
   }
 }

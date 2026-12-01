@@ -119,6 +119,17 @@ model and timeout failures retain their causes and follow the centralized HTTP
 mapping. Standalone evaluation fixtures and base prompt contracts stay
 independent of runtime verification.
 
+The callback is the submission boundary. The worker receives an explicit
+request context and runs the complete business chain. The caller waits on its
+`FutureTask` for the remaining budget and can cancel and interrupt the worker
+when that wait expires or the caller is interrupted. The caller's wait is
+bounded even when a synchronous dependency delays or ignores interruption.
+Running the chain inline would make the caller subject to that dependency's
+blocking behavior. Moving submission to the controller or binding the executor
+to Garmin operations would couple HTTP or infrastructure to the workflow.
+Keep the single callback at entry to the service and use ordinary method calls
+for the chain itself.
+
 ## Verification and evolution
 
 Offline replay used six frozen explanation cases and three candidates per case

@@ -4,6 +4,8 @@ import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
 import com.garmin.analytics.chat.model.MetricAggregation;
 import com.garmin.analytics.chat.model.QueryEvidence;
 import com.garmin.analytics.chat.model.QueryIntent;
+import com.garmin.analytics.chat.model.QueryIntent.Metric;
+import java.util.ArrayList;
 import java.util.List;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.stereotype.Component;
@@ -18,30 +20,34 @@ public class EvidenceValidator {
   }
 
   public QueryEvidence verify(QueryIntent intent, List<MetricAggregation> results) {
-    validateResults(intent, results);
-    var values = results.stream().map(result -> new QueryEvidence.MetricValue(
-        result.metric().field(), result.value(), result.unit(), result.coverage())).toList();
+    long expectedDays = intent.range().inclusiveDays();
+    if (results == null || results.size() != intent.metrics().size()) {
+      throw new DataRetrievalFailureException("Garmin aggregation results are incomplete");
+    }
+    var metrics = intent.metrics();
+    var values = new ArrayList<QueryEvidence.MetricValue>(metrics.size());
+    for (int index = 0; index < metrics.size(); index++) {
+      values.add(verifyMetric(intent, metrics.get(index), results.get(index), expectedDays));
+    }
     var evidence = new QueryEvidence(intent.aggregation(), intent.range(), values);
     chatDiagnostics.record("sql_evidence", evidence);
     return evidence;
   }
 
-  private void validateResults(QueryIntent intent, List<MetricAggregation> results) {
-    long expectedDays = intent.range().inclusiveDays();
-    if (results == null || results.size() != intent.metrics().size()) {
-      throw new DataRetrievalFailureException("Garmin aggregation results are incomplete");
+  private static QueryEvidence.MetricValue verifyMetric(QueryIntent intent, Metric metric,
+      MetricAggregation result, long expectedDays) {
+    if (result == null || result.metric() != metric || result.aggregation() != intent.aggregation()
+        || !intent.range().equals(result.range()) || !metric.unit().equals(result.unit())
+        || !hasConsistentCoverage(result, expectedDays)) {
+      throw new DataRetrievalFailureException("Garmin aggregation results do not match the query");
     }
-    for (int index = 0; index < results.size(); index++) {
-      var result = results.get(index);
-      var metric = intent.metrics().get(index);
-      if (result == null || result.metric() != metric
-          || result.aggregation() != intent.aggregation()
-          || !intent.range().equals(result.range()) || !metric.unit().equals(result.unit())
-          || result.coverage() == null || result.coverage().expectedDays() != expectedDays
-          || (result.value() == null) != (result.coverage().daysWithData() == 0)) {
-        throw new DataRetrievalFailureException(
-            "Garmin aggregation results do not match the query");
-      }
-    }
+    return new QueryEvidence.MetricValue(
+        metric.field(), result.value(), result.unit(), result.coverage());
+  }
+
+  private static boolean hasConsistentCoverage(MetricAggregation result, long expectedDays) {
+    var coverage = result.coverage();
+    return coverage != null && coverage.expectedDays() == expectedDays
+        && (result.value() == null) == (coverage.daysWithData() == 0);
   }
 }
