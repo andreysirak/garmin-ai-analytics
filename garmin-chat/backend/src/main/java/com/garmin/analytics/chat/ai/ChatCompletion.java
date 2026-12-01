@@ -1,5 +1,6 @@
 package com.garmin.analytics.chat.ai;
 
+import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer.ExplanationOutcome;
 import com.garmin.analytics.chat.ai.intent.AnalyticalIntent.UnsupportedReason;
 import com.garmin.analytics.chat.ai.intent.IntentOutput.ClarificationTarget;
 import com.garmin.analytics.chat.model.ChatAnswer;
@@ -40,6 +41,15 @@ public class ChatCompletion {
       case HEALTH_ADVICE -> "Garmin summaries cannot answer a medical or health advice question.";
     };
     return complete("unsupported", message, null);
+  }
+
+  public ChatAnswer complete(ExplanationOutcome explanation, QueryEvidence evidence) {
+    return switch (explanation) {
+      case ExplanationOutcome.Verified verified -> analysis(verified.text(), evidence);
+      case ExplanationOutcome.FallbackRequired ignored -> fallback(evidence);
+      case ExplanationOutcome.Rejected ignored -> unexpectedToolCall(evidence);
+      case ExplanationOutcome.InitialContextLimit ignored -> evidenceContextLimit(evidence);
+    };
   }
 
   public ChatAnswer noData(QueryEvidence evidence) {

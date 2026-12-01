@@ -93,7 +93,7 @@ public final class ChatTestSupport {
     var explainer = new EvidenceExplainer(explanationModelExecutor, prompts);
     var evaluator = new EvaluatorOptimizer(new ExplanationEvaluator(), explainer);
     return new GarminChatServiceImpl(new ChatRequestExecutor(new ChatExecutionProperties(timeout)),
-        extractor, validator, new IntentRefinement(extractor, validator),
+        validator, new IntentRefinement(extractor, validator),
         new MetricAggregationService(repository, diagnostics), new EvidenceValidator(diagnostics),
         evaluator, completion);
   }

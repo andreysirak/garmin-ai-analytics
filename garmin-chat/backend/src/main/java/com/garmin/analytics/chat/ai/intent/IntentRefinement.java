@@ -8,7 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-/** Validates a proposed intent and permits one repair for a recoverable missing date. */
+/** Resolves an analytical intent, including validation and at most one date repair. */
 @Component
 public class IntentRefinement {
 
@@ -22,7 +22,25 @@ public class IntentRefinement {
     this.intentValidator = intentValidator;
   }
 
-  public AnalyticalIntent validateOrRevise(String question, IntentOutput proposed,
+  public AnalyticalIntent resolve(String question, LocalDate referenceDate,
+      ChatExecutionContext executionContext) {
+    long started = System.nanoTime();
+    IntentOutput extracted = null;
+    AnalyticalIntent intent = null;
+    try {
+      extracted = intentExtractor.extract(question, referenceDate, executionContext);
+      intent = validateOrRevise(question, extracted, referenceDate, executionContext);
+      log.info("chat_route_selected route={}", intent.getClass().getSimpleName());
+      return intent;
+    } finally {
+      log.info("chat_routing route={} outcome={} elapsed_ms={}",
+          extracted == null ? "unknown" : extracted.outcome(),
+          intent == null ? "FAIL" : "PASS",
+          (System.nanoTime() - started) / 1_000_000);
+    }
+  }
+
+  private AnalyticalIntent validateOrRevise(String question, IntentOutput proposed,
       LocalDate referenceDate, ChatExecutionContext executionContext) {
     try {
       return intentValidator.validate(proposed, referenceDate);

@@ -12,5 +12,9 @@ public record QueryEvidence(
     metrics = List.copyOf(metrics);
   }
 
+  public boolean hasNumericReadings() {
+    return metrics.stream().anyMatch(metric -> metric.value() != null);
+  }
+
   public record MetricValue(String metric, BigDecimal value, String unit, DataCoverage coverage) {}
 }

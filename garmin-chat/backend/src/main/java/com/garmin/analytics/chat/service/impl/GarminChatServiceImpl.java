@@ -2,10 +2,7 @@ package com.garmin.analytics.chat.service.impl;
 
 import com.garmin.analytics.chat.ai.ChatCompletion;
 import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer;
-import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer.ExplanationOutcome;
 import com.garmin.analytics.chat.ai.intent.AnalyticalIntent;
-import com.garmin.analytics.chat.ai.intent.IntentExtractor;
-import com.garmin.analytics.chat.ai.intent.IntentOutput;
 import com.garmin.analytics.chat.ai.intent.IntentRefinement;
 import com.garmin.analytics.chat.ai.intent.IntentValidator;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
@@ -17,17 +14,12 @@ import com.garmin.analytics.chat.model.ChatAnswer;
 import com.garmin.analytics.chat.model.QueryIntent;
 import com.garmin.analytics.chat.service.GarminChatService;
 import java.time.LocalDate;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 public class GarminChatServiceImpl implements GarminChatService {
 
-  private static final Logger log = LoggerFactory.getLogger(GarminChatServiceImpl.class);
-
   private final ChatRequestExecutor chatRequestExecutor;
-  private final IntentExtractor intentExtractor;
   private final IntentValidator intentValidator;
   private final IntentRefinement intentRefinement;
   private final MetricAggregationService metricAggregationService;
@@ -36,12 +28,11 @@ public class GarminChatServiceImpl implements GarminChatService {
   private final ChatCompletion chatCompletion;
 
   public GarminChatServiceImpl(ChatRequestExecutor chatRequestExecutor,
-      IntentExtractor intentExtractor, IntentValidator intentValidator,
-      IntentRefinement intentRefinement, MetricAggregationService metricAggregationService,
+      IntentValidator intentValidator, IntentRefinement intentRefinement,
+      MetricAggregationService metricAggregationService,
       EvidenceValidator evidenceValidator, EvaluatorOptimizer evaluatorOptimizer,
       ChatCompletion chatCompletion) {
     this.chatRequestExecutor = chatRequestExecutor;
-    this.intentExtractor = intentExtractor;
     this.intentValidator = intentValidator;
     this.intentRefinement = intentRefinement;
     this.metricAggregationService = metricAggregationService;
@@ -57,26 +48,13 @@ public class GarminChatServiceImpl implements GarminChatService {
 
   private ChatAnswer runChain(String question, ChatExecutionContext executionContext) {
     var referenceDate = intentValidator.referenceDate();
-    long started = System.nanoTime();
-    IntentOutput extracted = null;
-    AnalyticalIntent intent = null;
+    AnalyticalIntent intent;
     try {
-      extracted = intentExtractor.extract(question, referenceDate, executionContext);
-      intent = intentRefinement.validateOrRevise(question, extracted, referenceDate, executionContext);
-      log.info("chat_route_selected route={}", intent.getClass().getSimpleName());
+      intent = intentRefinement.resolve(question, referenceDate, executionContext);
     } catch (InvalidAnalyticsRequest rejected) {
       return chatCompletion.failed(rejected.getMessage(), null);
-    } finally {
-      log.info("chat_routing route={} outcome={} elapsed_ms={}",
-          extracted == null ? "unknown" : extracted.outcome(), intent == null ? "FAIL" : "PASS",
-          (System.nanoTime() - started) / 1_000_000);
     }
-    return switch (intent) {
-      case AnalyticalIntent.Clarify clarify -> chatCompletion.clarify(clarify.target());
-      case AnalyticalIntent.Unsupported unsupported -> chatCompletion.unsupported(unsupported.reason());
-      case AnalyticalIntent.Analyze analyze ->
-          answerAnalysis(question, analyze.query(), referenceDate, executionContext);
-    };
+    return answerForIntent(question, intent, referenceDate, executionContext);
   }
 
   private ChatAnswer answerAnalysis(String question, QueryIntent query, LocalDate referenceDate,
@@ -85,15 +63,21 @@ public class GarminChatServiceImpl implements GarminChatService {
     var readings = metricAggregationService.aggregate(query);
     executionContext.check();
     var evidence = evidenceValidator.verify(query, readings);
-    if (evidence.metrics().stream().allMatch(metric -> metric.value() == null)) {
+    if (!evidence.hasNumericReadings()) {
       return chatCompletion.noData(evidence);
     }
 
-    return switch (evaluatorOptimizer.explain(question, evidence, referenceDate, executionContext)) {
-      case ExplanationOutcome.Verified verified -> chatCompletion.analysis(verified.text(), evidence);
-      case ExplanationOutcome.FallbackRequired ignored -> chatCompletion.fallback(evidence);
-      case ExplanationOutcome.Rejected ignored -> chatCompletion.unexpectedToolCall(evidence);
-      case ExplanationOutcome.InitialContextLimit ignored -> chatCompletion.evidenceContextLimit(evidence);
+    var explanation = evaluatorOptimizer.explain(question, evidence, referenceDate, executionContext);
+    return chatCompletion.complete(explanation, evidence);
+  }
+  private ChatAnswer answerForIntent(String question, AnalyticalIntent intent,
+      LocalDate referenceDate, ChatExecutionContext executionContext) {
+    return switch (intent) {
+      case AnalyticalIntent.Clarify clarify -> chatCompletion.clarify(clarify.target());
+      case AnalyticalIntent.Unsupported unsupported ->
+          chatCompletion.unsupported(unsupported.reason());
+      case AnalyticalIntent.Analyze analyze ->
+          answerAnalysis(question, analyze.query(), referenceDate, executionContext);
     };
   }
 }
