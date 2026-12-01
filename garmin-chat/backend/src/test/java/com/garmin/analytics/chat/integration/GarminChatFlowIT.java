@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.garmin.analytics.chat.controller.ChatExceptionHandler;
 import com.garmin.analytics.chat.controller.GarminChatController;
+import com.garmin.analytics.chat.model.QueryIntent.Metric;
 import com.garmin.analytics.chat.repository.impl.DailySummaryRepositoryPostgresImpl;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.math.BigDecimal;
@@ -103,8 +104,17 @@ class GarminChatFlowIT {
       assertThat(body.at("/tools").size()).isZero();
     }).andRespond(withSuccess(modelResponse(ChatTestSupport.analyze(arguments)),
         MediaType.APPLICATION_JSON));
-    String explanation = operation + " " + field + ": " + expectedValue + " " + unit
-        + ". Coverage is incomplete: 3 of 7 days have numeric readings.";
+    var calculation = switch (operation) {
+      case "SUM" -> "Partial total";
+      case "AVG" -> "Average";
+      case "MIN" -> "Minimum";
+      case "MAX" -> "Maximum";
+      default -> throw new AssertionError("Unexpected test calculation");
+    };
+    String explanation = calculation + " for " + Metric.fromField(field).orElseThrow().meaning()
+        + ": " + expectedValue + " " + unit + ". Coverage: 3 of 7 days with numeric data"
+        + " (1 missing summary day, 1 absent field, 1 null reading, 1 invalid reading,"
+        + " 1 recorded zero).\nPeriod: 2026-11-09 through 2026-11-15 (inclusive).";
     server.expect(requestTo("http://ollama:11434/api/chat")).andExpect(request -> {
       var body = json.readTree(((MockClientHttpRequest) request).getBodyAsString());
       assertThat(body.get("messages").size()).isEqualTo(3);
@@ -141,7 +151,8 @@ class GarminChatFlowIT {
           + "Garmin chat can summarize individual metrics over a period. "
           + "It cannot determine relationships between metrics.",
       "Average resting heart rate?, Which time period should I use?",
-      "How productively did I work yesterday?, Do you mean work productivity or physical activity?"
+      "How productively did I work yesterday?, "
+          + "'Do you mean work productivity, physical activity, or something else?'"
   })
   void answersWithoutDatabaseAccessWhenOllamaDoesNotCallATool(String question, String answer)
       throws Exception {

@@ -6,22 +6,37 @@
 
 Airflow schedules independent Java 25 ingestion jobs in Kubernetes Pods. Authentication unlocks parallel daily-summary and sleep ingestion; the daily-summary loader waits for ingestion and staging setup before upserting the archived JSON into PostgreSQL.
 
-## Planned AI workflow
+## Garmin Chat workflow
 
-![Planned AI workflow: classify a question, clarify or reject unsupported requests, validate parameters, query PostgreSQL, and explain supported facts](images/planned-ai-workflow.png)
+```mermaid
+flowchart TD
+    Q[User question] --> I[Extract structured intent]
+    I --> V[Validate intent]
+    V -->|One repair if eligible| R[Revise and revalidate intent]
+    V -->|Validated query| A[Run scalar aggregation]
+    R -->|Validated query| A
+    V -->|Clarify, unsupported, or invalid| X[Return controlled response]
+    R -->|Clarify, unsupported, or invalid| X
+    A --> E[Verify values, dates, units, and coverage]
+    E -->|No numeric data| X
+    E -->|Verified numeric data| G[Generate evidence-based explanation]
+    G --> C[Evaluate explanation]
+    C -->|Verified| O[Return answer]
+    C -->|One revision if eligible| F[Revise and evaluate explanation]
+    F -->|Verified or deterministic fallback| O
+    C -->|Tool call| X
+    F -->|Tool call| X
+```
 
-The model interprets questions and PostgreSQL calculates the facts. Within a
-single request deadline, `GarminChatServiceImpl` routes the question and either
-returns clarification or unsupported guidance, or dispatches a validated
-analytical request. The dispatcher selects a handler by validated Java type.
-Only Garmin scalar aggregation is registered. That handler owns Garmin date
-and metric rules, queries the read-only PostgreSQL adapter and verifies the
-result before the service requests a grounded explanation.
+`ChainWorkflow` runs each stage under one request deadline. Java validates
+the intent and calls the scalar aggregation service directly. PostgreSQL
+returns values for the configured profile. The model sees verified evidence and
+server-authored sentences, and Java checks every final statement. Infrastructure
+errors and expiry can end the chain at any stage.
 
 See the [Garmin Chat analytics reference](../garmin-chat/docs/analytics-reference.md)
-and [dispatch ADR](decisions/0003-chat-analytics-dispatch.md) for the current
-implementation. Separate fact presentation, explanation checking and fallback
-remain planned. Real-model reliability is tracked in
+and [Chain Workflow ADR](decisions/0004-chat-chain-workflow.md).
+Real-model reliability is tracked in
 [#66](https://github.com/andreysirak/garmin-ai-analytics/issues/66).
 
 PostgreSQL persistence across kind recreation is configured under

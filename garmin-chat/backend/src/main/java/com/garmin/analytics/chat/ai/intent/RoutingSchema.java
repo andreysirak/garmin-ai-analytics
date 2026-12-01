@@ -1,21 +1,21 @@
-package com.garmin.analytics.chat.ai.routing;
+package com.garmin.analytics.chat.ai.intent;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.garmin.analytics.chat.ai.routing.RoutingOutput.Route;
+import com.garmin.analytics.chat.ai.intent.IntentOutput.Route;
 import com.garmin.analytics.chat.model.PeriodSelection.Type;
 import com.garmin.analytics.chat.model.QueryIntent.Metric;
 import java.util.List;
 import java.util.Map;
 import org.springframework.ai.converter.BeanOutputConverter;
 
-/** The model selects one disjoint shape. Java still validates its response before routing. */
+/** Describes disjoint intent shapes for native structured output. */
 public final class RoutingSchema {
 
   private RoutingSchema() {}
 
   public static Map<String, Object> generate() {
-    return new BeanOutputConverter<>(RoutingOutput.class) {
+    return new BeanOutputConverter<>(IntentOutput.class) {
       @Override
       protected void postProcessSchema(JsonNode generated) {
         var schema = (ObjectNode) generated;

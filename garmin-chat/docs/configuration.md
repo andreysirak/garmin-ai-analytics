@@ -26,19 +26,20 @@ within the selected model's supported window and available memory.
 Ollama publishes a [tool-enabled template for this exact tag](https://ollama.com/library/qwen2.5:1.5b-instruct-q4_K_M/blobs/eb4402837c78).
 The installed model must advertise `tools` through `/api/show`. The library
 template and availability check establish compatibility with the configured
-model. The routed workflow uses native structured output with tool execution
+model. The chain uses native structured output with tool execution
 disabled. Live evaluations measure whether the route, selected inputs and
 final explanation are correct.
 
-CPU inference can take time even with compact evidence. A supported question can
-require two inference turns: routing and evidence explanation. These calls, the
-capability check and database work share the existing backend deadline. Helm sets the frontend
-proxy timeout 30 seconds above that deadline.
+CPU inference can take time even with compact evidence. A supported question
+usually uses one turn for intent and one for explanation. Each stage permits
+one optional revision. All turns, the capability check and database work share
+the existing backend deadline. Helm sets the frontend proxy timeout 30 seconds
+above that deadline.
 
 Direct backend runs configure the HTTP read timeout with
 `OLLAMA_REQUEST_TIMEOUT` (default `300s`) and the independent application
 deadline with `GARMIN_CHAT_EXECUTION_TIMEOUT` (default `660s`). If you override
-the transport timeout, allow time for up to two turns, capability checks and SQL in
+the transport timeout, allow time for the expected turns, revisions, capability checks and SQL in
 the application deadline. Set any external proxy timeout above the application
 deadline. Timeouts return HTTP 503 with a retry hint.
 

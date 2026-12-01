@@ -91,7 +91,11 @@ The [evaluation guide](../../ai-evaluation-framework/README.md) separates offlin
 real-model routing/explanation trials and synthetic application-path captures.
 The [catalogue](../../ai-evaluation-framework/TEST-CASES.md) lists stable scenarios and expected
 behaviour. Start with `make chat-eval-test`; a passing offline suite does not
-establish model answer quality. Live runs require already-running services and
+establish model answer quality. The runtime evaluator verifies candidates before the application returns
+them. The standalone runner replays independent, frozen prompts and cases.
+Use its synthetic application mode to measure the revised end-to-end flow
+and compare with the same model, settings, fixture and case IDs.
+Live runs require already-running services and
 explicit output directories. Follow the guide for evidence review and comparison.
 
 ## Offline verification
@@ -125,8 +129,8 @@ Surefire discovers isolated `*Test` classes with `mvn test`. Failsafe discovers
 | Suite | Classes | Boundary |
 | --- | --- | --- |
 | Unit | `ChatModelAvailabilityOllamaImplTest`, `PromptBudgetTest`, `RoutingSchemaTest`, `ChatRequestExecutorTest` | Model availability, budgets, routing schema and request execution in isolation |
-| Unit | `AnalysisDispatcherTest`, `GarminScalarAggregationTest`, `DailySummaryRepositoryPostgresImplTest`, `PostgresMetricAggregationTest` | Dispatch, scalar validation and repository bindings with stubbed dependencies |
-| Offline integration | `ChatConfigurationIT`, `GarminChatControllerIT`, `GarminChatFlowIT`, `GarminChatServiceIT`, `ChatDiagnosticsIT`, `ProductionEvaluationContractIT` | Spring configuration, MVC, application flow, diagnostics and evaluation contracts with fake external boundaries |
+| Unit | `IntentValidatorTest`, `EvidenceValidatorTest`, `DailySummaryRepositoryPostgresImplTest`, `PostgresMetricAggregationTest` | Intent and scalar evidence validation plus repository bindings with stubbed dependencies |
+| Offline integration | `ChatConfigurationIT`, `GarminChatControllerIT`, `GarminChatFlowIT`, `GarminChatServiceIT`, `ChatDiagnosticsIT`, `ProductionEvaluationContractIT`, `ChainWorkflowRefinementIT` | Spring configuration, MVC, fixed workflow, bounded revisions, cancellation, diagnostics and evaluation contracts with fake external boundaries |
 | PostgreSQL integration | `PostgresMetricAggregationIT` | Production aggregation SQL and reader behavior against explicitly configured PostgreSQL |
 
 On Java 25 before the split, `mvn -B -f garmin-chat/backend/pom.xml clean verify`

@@ -71,7 +71,8 @@ class GarminChatServiceIT {
       return response("Recorded zero. Misleading text date: 2099-01-01.");
     }));
     var answer = chat.answer("Synthetic question");
-    assertThat(answer.answer()).startsWith("Recorded zero.");
+    assertThat(answer.answer()).contains("0 " + metric.unit(), "7 of 7", "2026-11-09")
+        .doesNotContain("2099-01-01");
     assertThat(answer.startDate()).isEqualTo("2026-11-09");
     assertThat(answer.endDate()).isEqualTo("2026-11-15");
     verify(repository).aggregate(any());
@@ -101,24 +102,28 @@ class GarminChatServiceIT {
       return response(ChatTestSupport.clarify("METRIC", "Which activity metric do you mean?"));
     });
     var answer = chat.answer("How active was I last week?");
-    assertThat(answer.answer()).isEqualTo("Which activity metric do you mean?");
+    assertThat(answer.answer()).isEqualTo("Which Garmin metric would you like to summarize?");
     assertThat(answer.startDate()).isNull();
     verifyNoInteractions(repository);
   }
 
   @ParameterizedTest
   @CsvSource({
-      "Average resting heart rate?, PERIOD, What time period should I use?",
-      "How did I sleep last week?, METRIC, Which sleep measurement do you mean?",
-      "Який пульс у спокої?, PERIOD, За який період?",
-      "How many steps?, PERIOD, Please specify the period e.g. yesterday",
-      "how productive i was last week ?, GOAL, Do you mean work productivity or physical activity?"
+      "Average resting heart rate?, PERIOD, What time period should I use?, "
+          + "Which time period should I use?",
+      "How did I sleep last week?, METRIC, Which sleep measurement do you mean?, "
+          + "Which Garmin metric would you like to summarize?",
+      "Який пульс у спокої?, PERIOD, За який період?, Which time period should I use?",
+      "How many steps?, PERIOD, Please specify the period e.g. yesterday, "
+          + "Which time period should I use?",
+      "how productive i was last week ?, GOAL, Do you mean work productivity or physical activity?, "
+          + "'Do you mean work productivity, physical activity, or something else?'"
   })
-  void returnsFocusedClarificationWithoutData(String question, String target, String text)
-      throws IOException {
-    var answer = service(repository, prompt -> response(ChatTestSupport.clarify(target, text)))
+  void returnsFocusedClarificationWithoutData(String question, String target, String modelText,
+      String expected) throws IOException {
+    var answer = service(repository, prompt -> response(ChatTestSupport.clarify(target, modelText)))
         .answer(question);
-    assertThat(answer.answer()).isEqualTo(text);
+    assertThat(answer.answer()).isEqualTo(expected);
     assertThat(answer.startDate()).isNull();
     assertThat(answer.endDate()).isNull();
     verifyNoInteractions(repository);
@@ -172,10 +177,10 @@ class GarminChatServiceIT {
     var yesterday = WEEK.replace("LAST_WEEK", "YESTERDAY");
     var chat = service(repository, ChatTestSupport.model(yesterday, prompt -> {
       assertThat(evidence(prompt).at("/metrics/0/value").asInt()).isEqualTo(4200);
-      return response("You took 4,200 steps yesterday.");
+      return response(ChatTestSupport.verifiedExplanation(prompt));
     }));
     var answer = chat.answer("How many steps yesterday?");
-    assertThat(answer.answer()).isEqualTo("You took 4,200 steps yesterday.");
+    assertThat(answer.answer()).contains("4200 steps", "2026-11-15", "1 of 1");
     assertThat(answer.startDate()).isEqualTo("2026-11-15");
     assertThat(answer.endDate()).isEqualTo("2026-11-15");
   }
@@ -209,10 +214,10 @@ class GarminChatServiceIT {
       verify(repository).aggregate(any());
       assertThat(((ToolCallingChatOptions) prompt.getOptions()).getToolCallbacks()).isEmpty();
       assertThat(evidence(prompt).at("/metrics/0/value").asInt()).isEqualTo(4200);
-      return response("You recorded 4,200 steps.");
+      return response(ChatTestSupport.verifiedExplanation(prompt));
     }));
     var answer = chat.answer("Total steps last week?");
-    assertThat(answer.answer()).isEqualTo("You recorded 4,200 steps.");
+    assertThat(answer.answer()).contains("4200 steps", "2026-11-09", "7 of 7");
     assertThat(answer.startDate()).isEqualTo("2026-11-09");
     assertThat(calls.get()).isEqualTo(1);
   }
@@ -272,7 +277,7 @@ class GarminChatServiceIT {
       assertThat(evidence.at("/metrics/0/value").decimalValue()).isEqualTo(BigDecimal.ZERO);
       assertThat(evidence.at("/metrics/1/value").isNull()).isTrue();
       assertThat(evidence.at("/metrics/1/coverage/daysWithData").intValue()).isZero();
-      return response("0 steps on average, from 3 of 7 days. Sleep duration is unknown.");
+      return response(ChatTestSupport.verifiedExplanation(prompt));
     }));
     assertThat(chat.answer("Average steps and sleep last week?").answer()).contains("3 of 7");
   }
@@ -349,15 +354,15 @@ class GarminChatServiceIT {
         Thread.currentThread().interrupt();
         throw new AssertionError(failure);
       }
-      return response(evidence(prompt).at("/dateRange/startDate").asText());
+      return response(ChatTestSupport.verifiedExplanation(prompt));
     });
 
     try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
       var week = callers.submit(() -> chat.answer("Last week"));
       var yesterday = callers.submit(() -> chat.answer("Yesterday"));
-      assertThat(week.get().answer()).isEqualTo("2026-11-09");
+      assertThat(week.get().answer()).contains("2026-11-09");
       assertThat(week.get().startDate()).isEqualTo("2026-11-09");
-      assertThat(yesterday.get().answer()).isEqualTo("2026-11-15");
+      assertThat(yesterday.get().answer()).contains("2026-11-15");
       assertThat(yesterday.get().startDate()).isEqualTo("2026-11-15");
     }
   }

@@ -4,15 +4,29 @@ import com.garmin.analytics.chat.execution.exception.ChatRequestInterruptedExcep
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
-
-public final class ChatDeadline {
+/** Deadline, cancellation and model-call accounting for one request. */
+public final class ChatExecutionContext {
 
   private final long expiresAtNanos;
   private volatile boolean cancelled;
   private final AtomicInteger modelCalls = new AtomicInteger();
 
-  ChatDeadline(long expiresAtNanos) {
+  ChatExecutionContext(long expiresAtNanos) {
     this.expiresAtNanos = expiresAtNanos;
+  }
+
+  public int startModelCall() {
+    check();
+    return modelCalls.incrementAndGet();
+  }
+
+  public void check() {
+    if (remainingNanos() <= 0) {
+      throw new ChatRequestTimeoutException(null);
+    }
+    if (cancelled || Thread.currentThread().isInterrupted()) {
+      throw new ChatRequestInterruptedException(null);
+    }
   }
 
   long remainingNanos() {
@@ -23,21 +37,7 @@ public final class ChatDeadline {
     cancelled = true;
   }
 
-  public int startModelCall() {
-    check();
-    return modelCalls.incrementAndGet();
-  }
-
   int modelCalls() {
     return modelCalls.get();
-  }
-
-  public void check() {
-    if (remainingNanos() <= 0) {
-      throw new ChatRequestTimeoutException(null);
-    }
-    if (cancelled || Thread.currentThread().isInterrupted()) {
-      throw new ChatRequestInterruptedException(null);
-    }
   }
 }

@@ -3,7 +3,7 @@ package com.garmin.analytics.chat.ai;
 import com.garmin.analytics.chat.ai.exception.ChatModelUnavailableException;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
-import com.garmin.analytics.chat.execution.ChatDeadline;
+import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -27,7 +27,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class ChatModelTurnAdvisor implements CallAdvisor {
 
-  public static final String DEADLINE = "garminChatDeadline";
+  public static final String EXECUTION_CONTEXT = "garminChatExecutionContext";
 
   private static final Logger log = LoggerFactory.getLogger(ChatModelTurnAdvisor.class);
 
@@ -51,8 +51,8 @@ public class ChatModelTurnAdvisor implements CallAdvisor {
 
   @Override
   public ChatClientResponse adviseCall(ChatClientRequest request, CallAdvisorChain chain) {
-    var deadline = (ChatDeadline) request.context().get(DEADLINE);
-    int turn = deadline.startModelCall();
+    var executionContext = (ChatExecutionContext) request.context().get(EXECUTION_CONTEXT);
+    int turn = executionContext.startModelCall();
     long started = System.nanoTime();
     recordRequest(turn, request.prompt());
     try {

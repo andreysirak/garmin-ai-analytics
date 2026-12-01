@@ -4,17 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.garmin.analytics.chat.GarminChatApplication;
 import com.garmin.analytics.chat.ai.ChatModelAvailability;
+import com.garmin.analytics.chat.ai.EvaluatorOptimizer;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
-import com.garmin.analytics.chat.analytics.AnalysisDispatcher;
-import com.garmin.analytics.chat.analytics.AnalysisHandler;
-import com.garmin.analytics.chat.analytics.garmin.GarminScalarAggregation;
+import com.garmin.analytics.chat.analytics.garmin.MetricAggregationService;
 import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.controller.ChatExceptionHandler;
 import com.garmin.analytics.chat.controller.GarminChatController;
 import com.garmin.analytics.chat.repository.DailySummaryRepository;
 import com.garmin.analytics.chat.service.GarminChatService;
-import com.garmin.analytics.chat.service.impl.GarminChatServiceImpl;
+import com.garmin.analytics.chat.service.ChainWorkflow;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -40,16 +39,15 @@ class ChatConfigurationIT {
       assertThat(context).hasSingleBean(GarminChatController.class);
       assertThat(context).hasSingleBean(ChatExceptionHandler.class);
       assertThat(context).hasSingleBean(GarminChatService.class);
-      assertThat(context).hasSingleBean(GarminChatServiceImpl.class);
+      assertThat(context).hasSingleBean(ChainWorkflow.class);
       assertThat(context).hasSingleBean(ChatModel.class);
       assertThat(context).hasSingleBean(ChatClient.Builder.class);
       assertThat(context).hasSingleBean(ChatModelAvailability.class);
       assertThat(context).hasSingleBean(DailySummaryRepository.class);
-      assertThat(context).hasSingleBean(GarminScalarAggregation.class);
-      assertThat(context).hasSingleBean(AnalysisDispatcher.class);
-      assertThat(context).hasSingleBean(AnalysisHandler.class);
-      assertThat(context.getBean(AnalysisHandler.class))
-          .isSameAs(context.getBean(GarminScalarAggregation.class));
+      assertThat(context).hasSingleBean(MetricAggregationService.class);
+      assertThat(context).hasSingleBean(EvaluatorOptimizer.class);
+      assertThat(context.getBean(GarminChatService.class))
+          .isSameAs(context.getBean(ChainWorkflow.class));
       assertThat(context).hasSingleBean(PromptBudget.class);
       assertThat(context.getBean(HttpClientProperties.class).getReadTimeout())
           .isEqualTo(Duration.ofSeconds(300));

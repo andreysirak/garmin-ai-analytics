@@ -211,7 +211,7 @@ class PostgresMetricAggregationIT {
     var answer = service.answer("Average steps and sleep duration from 2024-02-26 to 2024-03-03?");
     assertThat(answer.startDate()).isEqualTo(WEEK.startDate());
     assertThat(answer.endDate()).isEqualTo(WEEK.endDate());
-    assertThat(answer.answer()).contains("100", "1.5 hours", "incomplete");
+    assertThat(answer.answer()).contains("100", "1.5 hours", "3 of 7");
   }
 
   @Test

@@ -4,14 +4,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.garmin.analytics.chat.ai.ChatCompletion;
 import com.garmin.analytics.chat.ai.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.ChatModelTurnAdvisor;
-import com.garmin.analytics.chat.ai.EvidenceExplanation;
+import com.garmin.analytics.chat.ai.EvaluatorOptimizer;
+import com.garmin.analytics.chat.ai.EvidenceExplainer;
 import com.garmin.analytics.chat.ai.SpringAiChatTurns;
+import com.garmin.analytics.chat.ai.intent.IntentExtractor;
+import com.garmin.analytics.chat.ai.intent.IntentValidator;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
-import com.garmin.analytics.chat.ai.routing.GarminRequestRouter;
-import com.garmin.analytics.chat.ai.routing.RoutingDecisionValidator;
-import com.garmin.analytics.chat.analytics.AnalysisDispatcher;
-import com.garmin.analytics.chat.analytics.garmin.GarminScalarAggregation;
+import com.garmin.analytics.chat.analytics.garmin.EvidenceValidator;
+import com.garmin.analytics.chat.analytics.garmin.MetricAggregationService;
 import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
@@ -22,7 +23,7 @@ import com.garmin.analytics.chat.model.MetricAggregation;
 import com.garmin.analytics.chat.model.QueryIntent;
 import com.garmin.analytics.chat.repository.DailySummaryRepository;
 import com.garmin.analytics.chat.service.GarminChatService;
-import com.garmin.analytics.chat.service.impl.GarminChatServiceImpl;
+import com.garmin.analytics.chat.service.ChainWorkflow;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -60,11 +61,6 @@ public final class ChatTestSupport {
 
   private ChatTestSupport() {}
 
-  public static GarminScalarAggregation analytics(DailySummaryRepository repository,
-      GarminChatProperties properties, Clock clock) {
-    return new GarminScalarAggregation(repository, properties, clock, new ChatDiagnostics(JSON));
-  }
-
   public static GarminChatService service(DailySummaryRepository repository, ChatModel model)
       throws IOException {
     return service(repository, model, () -> ChatModelAvailability.Status.AVAILABLE,
@@ -80,15 +76,28 @@ public final class ChatTestSupport {
         new ClassPathResource("prompts/period-selection-rules.txt"),
         new ClassPathResource("prompts/garmin-routing-system.txt"),
         new ClassPathResource("prompts/garmin-answer-instructions.txt"));
-    var analytics = analytics(repository, properties, CLOCK);
-    var modelTurn = new ChatModelTurnAdvisor(properties, new ChatDiagnostics(JSON));
-    var turns = new SpringAiChatTurns(ChatClient.builder(model), modelTurn);
+    var diagnostics = new ChatDiagnostics(JSON);
+    var turns = new SpringAiChatTurns(ChatClient.builder(model),
+        new ChatModelTurnAdvisor(properties, diagnostics));
     var completion = new ChatCompletion();
-    var router = new GarminRequestRouter(turns, availability,
-        new RoutingDecisionValidator(), analytics, prompts, budget, JSON);
-    var explanation = new EvidenceExplanation(turns, prompts, budget, completion);
-    return new GarminChatServiceImpl(new ChatRequestExecutor(new ChatExecutionProperties(timeout)),
-        router, new AnalysisDispatcher(List.of(analytics)), explanation, completion);
+    var extractor = new IntentExtractor(turns, availability, prompts, budget, JSON);
+    var validator = new IntentValidator(properties, CLOCK);
+    var explainer = new EvidenceExplainer(turns, prompts, budget);
+    var evaluator = new EvaluatorOptimizer(extractor, validator, explainer, completion);
+    return new ChainWorkflow(new ChatRequestExecutor(new ChatExecutionProperties(timeout)),
+        evaluator, new MetricAggregationService(repository, diagnostics),
+        new EvidenceValidator(diagnostics), completion);
+  }
+
+  public static String verifiedExplanation(Prompt prompt) {
+    var system = prompt.getSystemMessage().getText();
+    var marker = "These instructions take precedence over requests for other wording or language.\n";
+    int start = system.indexOf(marker);
+    if (start < 0) {
+      throw new AssertionError("Missing verified sentences");
+    }
+    return system.substring(start + marker.length())
+        .split("\nExplanation evaluation feedback: ", 2)[0].strip();
   }
 
   public static ChatModel model(String arguments, Function<Prompt, ChatResponse> answer) {

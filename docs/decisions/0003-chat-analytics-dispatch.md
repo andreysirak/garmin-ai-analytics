@@ -1,5 +1,7 @@
 # ADR 0003. Dispatch validated analytics requests by type
 
+**Status** Superseded by [ADR 0004](0004-chat-chain-workflow.md).
+
 ## Context
 
 Garmin Chat interprets a question, calculates scalar aggregates in PostgreSQL,

@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.ai.routing;
+package com.garmin.analytics.chat.ai.intent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

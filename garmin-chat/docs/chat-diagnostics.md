@@ -9,7 +9,10 @@ Each request gets a generated `request_id` in logging MDC, shared across
 the HTTP thread and the request worker. Follow it through `chat_started`,
 `model_started` and `model_completed` for each turn, `sql_completed`,
 and `chat_completed`. `chat_routing` logs the proposed route, validation
-outcome and routing duration. `chat_route_selected` logs the effective route.
+outcome (`PASS` or `FAIL`) and duration. `chat_intent_evaluation` reports an
+eligible intent repair. `chat_route_selected` logs the validated outcome.
+`chat_explanation_evaluation` logs the attempt and its evaluation.
+A `verified_fallback` completion reports a deterministic explanation.
 `chat_completion` records the final outcome and evidence availability, and
 the request summary records total latency and model-call count.
 
@@ -139,14 +142,15 @@ Record undecodable output or a response outside the wire contract as
 `invalid_analytics_arguments`. In a separate evaluation column, record
 **semantic mismatch** if a contract-valid decision misreads the question,
 such as asking for dates already given or substituting steps for productivity.
-The backend's `accepted` event indicates validation success only. Use the
+A `PASS` for intent indicates validation success only. Use the
 original question and the private routing trace to assess relevance.
 
 Check malformed routing, contradictory periods, unexpected explanation tool calls, database
 failure and timeout with the offline mocked cases. Model behavior on the live
 cluster is **pending**. Record routing latency separately and compare total
 latency and model-call count with the previous flow. Analytical requests now
-make up to two model calls under the same request deadline.
+make up to four model calls under the same request deadline, including up to
+one revision at each stage.
 
 Independently check accepted ranges in PostgreSQL using the configured reader
 and the resolved dates. Reproduce SUM/AVG/MIN/MAX and numeric-only coverage from

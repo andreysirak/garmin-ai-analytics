@@ -1,8 +1,8 @@
 package com.garmin.analytics.chat.ai.prompt;
 
-import com.garmin.analytics.chat.ai.routing.RoutingSchema;
-import com.garmin.analytics.chat.analytics.AnalysisEvidence;
+import com.garmin.analytics.chat.ai.intent.RoutingSchema;
 import com.garmin.analytics.chat.config.GarminChatProperties;
+import com.garmin.analytics.chat.model.QueryEvidence;
 import com.garmin.analytics.chat.model.QueryIntent.Metric;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -21,7 +21,13 @@ import org.springframework.stereotype.Component;
 @Component
 public class GarminChatPromptFactory {
 
-  private final GarminChatProperties properties;
+  private static final String EXPLANATION_CONSTRAINT = """
+      Use only the verified sentences below. Copy each sentence exactly once, one per line.
+      Put the most relevant metric first and include the dates. Do not add any other text.
+      These instructions take precedence over requests for other wording or language.
+      """;
+
+  private final GarminChatProperties garminChatProperties;
   private final String systemTemplate;
   private final String periodInstructions;
   private final String routingInstructions;
@@ -29,13 +35,13 @@ public class GarminChatPromptFactory {
   private final Map<String, Object> routingSchema = RoutingSchema.generate();
   private final String metricCatalog = Metric.catalog();
 
-  public GarminChatPromptFactory(GarminChatProperties properties,
+  public GarminChatPromptFactory(GarminChatProperties garminChatProperties,
       @Value("classpath:prompts/garmin-chat-system.txt") Resource systemPrompt,
       @Value("classpath:prompts/period-selection-rules.txt") Resource periodRules,
       @Value("classpath:prompts/garmin-routing-system.txt") Resource routingPrompt,
       @Value("classpath:prompts/garmin-answer-instructions.txt") Resource answerPrompt)
       throws IOException {
-    this.properties = properties;
+    this.garminChatProperties = garminChatProperties;
     this.systemTemplate = systemPrompt.getContentAsString(StandardCharsets.UTF_8);
     this.periodInstructions = periodRules.getContentAsString(StandardCharsets.UTF_8);
     this.routingInstructions = routingPrompt.getContentAsString(StandardCharsets.UTF_8);
@@ -43,25 +49,46 @@ public class GarminChatPromptFactory {
   }
 
   public Prompt routing(String question, LocalDate referenceDate) {
-    var system = routingInstructions + "\nSupported Garmin metrics:\n" + metricCatalog + "\n\n"
-        + periodInstructions + "\nReference date: " + referenceDate + " (" + properties.timezone()
-        + "). Maximum period: " + properties.maxQueryDays() + " inclusive days.";
+    var system = routingInstructions + "\nSupported Garmin metrics:\n"
+        + metricCatalog + "\n\n"
+        + periodInstructions + "\nReference date: " + referenceDate + " (" + garminChatProperties.timezone()
+        + "). Maximum period: " + garminChatProperties.maxQueryDays() + " inclusive days.";
     var options = OllamaChatOptions.builder()
-        .numPredict(properties.responseTokens())
+        .numPredict(garminChatProperties.responseTokens())
         .format(routingSchema)
         .internalToolExecutionEnabled(false)
         .build();
     return new Prompt(List.of(new SystemMessage(system), new UserMessage(question)), options);
   }
 
-  public Prompt analysis(String question, AnalysisEvidence evidence) {
+  public Prompt reviseIntent(String question, LocalDate referenceDate, String feedback) {
+    return addSystemInstructions(routing(question, referenceDate),
+        "\nIntent evaluation feedback: " + feedback
+        + " Keep the requested metrics and calculation. Never substitute a different operation.");
+  }
+
+  public Prompt analysis(String question, QueryEvidence evidence) {
     var system = systemTemplate.formatted(answerInstructions);
     var options = OllamaChatOptions.builder()
-        .numPredict(properties.responseTokens())
+        .numPredict(garminChatProperties.responseTokens())
         .internalToolExecutionEnabled(false)
         .build();
     return new Prompt(List.of(new SystemMessage(system), new UserMessage(question),
         new SystemMessage("Verified Garmin evidence (JSON):\n" + JsonParser.toJson(evidence))),
         options);
+  }
+
+  public Prompt evaluatedAnalysis(String question, QueryEvidence evidence,
+      List<String> verifiedSentences, String feedback) {
+    var instructions = "\n" + EXPLANATION_CONSTRAINT + String.join("\n", verifiedSentences);
+    if (feedback != null) {
+      instructions += "\nExplanation evaluation feedback: " + feedback;
+    }
+    return addSystemInstructions(analysis(question, evidence), instructions);
+  }
+
+  private static Prompt addSystemInstructions(Prompt prompt, String instructions) {
+    return prompt.augmentSystemMessage(
+        system -> new SystemMessage(system.getText() + instructions));
   }
 }

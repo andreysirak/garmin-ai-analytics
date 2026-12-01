@@ -14,7 +14,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.garmin.analytics.chat.ai.routing.GarminRequestRouter;
+import com.garmin.analytics.chat.ai.intent.IntentValidator;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import com.garmin.analytics.chat.support.ChatTestSupport.AggregationLoader;
 import java.util.ArrayList;
@@ -34,7 +34,7 @@ class ChatDiagnosticsIT {
       var service = service((AggregationLoader) query -> List.of(result(query, "123")), prompt -> {
         requestIds.add(MDC.get("chatRequestId"));
         return response(ChatTestSupport.routing(prompt)
-            ? ChatTestSupport.analyze(WEEK) : "private model answer");
+            ? ChatTestSupport.analyze(WEEK) : ChatTestSupport.verifiedExplanation(prompt));
       });
       MDC.put("chatRequestId", "outer-request");
       try {
@@ -54,7 +54,7 @@ class ChatDiagnosticsIT {
           "chat_route_selected route=Analyze", "chat_completion status=analyzed",
           "elapsed_ms=", "prompt_sha256=",
           "prompt_tokens=null", "completion_tokens=null")
-          .doesNotContain("private user question", "private model answer", "2026-11-09");
+          .doesNotContain("private user question", "123 steps", "2026-11-09");
       assertThat(trace.events.list).isEmpty();
     }
   }
@@ -90,7 +90,7 @@ class ChatDiagnosticsIT {
       }, routed(WEEK, prompt -> toolCall(WEEK)));
       assertThatThrownBy(() -> sqlFailure.answer("private question"))
           .isInstanceOf(DataAccessResourceFailureException.class);
-      assertThat(normal.text()).contains("model_failed turn=1", "sql_failed", "outcome=failed",
+      assertThat(normal.text()).contains("model_failed turn=1", "sql_failed", "outcome=FAIL",
           "error_type=IllegalStateException", "chat_failed")
           .doesNotContain("private-value", "private question");
       assertThat(MDC.get("chatRequestId")).isNull();
@@ -100,7 +100,7 @@ class ChatDiagnosticsIT {
 
   @Test
   void invalidPeriodExplainsValidationFailureWithoutQueryingOrLeakingModelJson() throws Exception {
-    try (var normal = new Capture(GarminRequestRouter.class.getName(), Level.INFO);
+    try (var normal = new Capture(IntentValidator.class.getName(), Level.INFO);
          var trace = new Capture("garmin.chat.diagnostics", Level.OFF)) {
       AggregationLoader unused = query -> { throw new AssertionError("Must not query"); };
       var invalid = WEEK.replace("LAST_WEEK", "EXPLICIT")

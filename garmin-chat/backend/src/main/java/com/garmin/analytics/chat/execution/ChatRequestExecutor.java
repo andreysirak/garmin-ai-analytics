@@ -26,32 +26,33 @@ public class ChatRequestExecutor {
     this.timeoutNanos = properties.timeout().toNanos();
   }
 
-  public <T> T execute(Function<ChatDeadline, T> conversation) {
+  public <T> T execute(Function<ChatExecutionContext, T> request) {
     long started = System.nanoTime();
-    var deadline = new ChatDeadline(started + timeoutNanos);
+    var executionContext = new ChatExecutionContext(started + timeoutNanos);
     String requestId = UUID.randomUUID().toString();
     String previousId = MDC.get(REQUEST_ID);
     MDC.put(REQUEST_ID, requestId);
     log.info("chat_started");
     try {
-      deadline.check();
+      executionContext.check();
       // The synchronous model and JDBC calls can outlast the caller's remaining budget.
       var task = new FutureTask<>(() -> {
         try (var correlation = MDC.putCloseable(REQUEST_ID, requestId)) {
-          deadline.check();
-          T result = conversation.apply(deadline);
-          deadline.check();
+          executionContext.check();
+          T result = request.apply(executionContext);
+          executionContext.check();
           return result;
         }
       });
       Thread.startVirtualThread(task);
-      T result = await(task, deadline);
+      T result = await(task, executionContext);
       log.info("chat_completed model_calls={} elapsed_ms={}",
-          deadline.modelCalls(), elapsedMillis(started));
+          executionContext.modelCalls(), elapsedMillis(started));
       return result;
     } catch (RuntimeException failure) {
       log.warn("chat_failed error_type={} model_calls={} elapsed_ms={}",
-          failure.getClass().getSimpleName(), deadline.modelCalls(), elapsedMillis(started));
+          failure.getClass().getSimpleName(), executionContext.modelCalls(),
+          elapsedMillis(started));
       throw failure;
     } finally {
       if (previousId == null) {
@@ -62,15 +63,15 @@ public class ChatRequestExecutor {
     }
   }
 
-  private static <T> T await(FutureTask<T> task, ChatDeadline deadline) {
+  private static <T> T await(FutureTask<T> task, ChatExecutionContext executionContext) {
     try {
-      return task.get(deadline.remainingNanos(), TimeUnit.NANOSECONDS);
+      return task.get(executionContext.remainingNanos(), TimeUnit.NANOSECONDS);
     } catch (TimeoutException expired) {
-      deadline.cancel();
+      executionContext.cancel();
       task.cancel(true);
       throw new ChatRequestTimeoutException(expired);
     } catch (InterruptedException interrupted) {
-      deadline.cancel();
+      executionContext.cancel();
       task.cancel(true);
       Thread.currentThread().interrupt();
       throw new ChatRequestInterruptedException(interrupted);

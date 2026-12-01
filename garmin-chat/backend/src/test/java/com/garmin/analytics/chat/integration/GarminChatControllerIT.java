@@ -23,10 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.model.Generation;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
@@ -47,13 +44,14 @@ class GarminChatControllerIT {
       } catch (IOException failure) {
         throw new AssertionError(failure);
       }
-      return new ChatResponse(List.of(new Generation(new AssistantMessage("0 steps recorded."))));
+      return ChatTestSupport.response(ChatTestSupport.verifiedExplanation(prompt));
     });
 
     mvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
             .content("{\"message\":\"  Total steps last week?  \"}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.answer").value("0 steps recorded."))
+        .andExpect(jsonPath("$.answer").value(
+            org.hamcrest.Matchers.containsString("0 steps.")))
         .andExpect(jsonPath("$.startDate").value("2026-11-09"))
         .andExpect(jsonPath("$.endDate").value("2026-11-15"));
   }
@@ -105,7 +103,7 @@ class GarminChatControllerIT {
             .content("{\"message\":\"How did I sleep?\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.answer").value(
-            org.hamcrest.Matchers.containsString("Which sleep measurement")))
+            org.hamcrest.Matchers.containsString("Which Garmin metric")))
         .andExpect(jsonPath("$.startDate").value(org.hamcrest.Matchers.nullValue()))
         .andExpect(jsonPath("$.endDate").value(org.hamcrest.Matchers.nullValue()));
   }
