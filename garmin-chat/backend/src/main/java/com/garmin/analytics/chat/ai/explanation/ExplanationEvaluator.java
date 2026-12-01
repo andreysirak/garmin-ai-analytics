@@ -1,12 +1,12 @@
-package com.garmin.analytics.chat.ai;
+package com.garmin.analytics.chat.ai.explanation;
 
-import com.garmin.analytics.chat.ai.EvidenceExplainer.Candidate;
+import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer.Candidate;
 import com.garmin.analytics.chat.model.DataCoverage;
 import com.garmin.analytics.chat.model.DateRange;
-import com.garmin.analytics.chat.model.PeriodSelection;
 import com.garmin.analytics.chat.model.PeriodSelection.Type;
-import com.garmin.analytics.chat.model.QueryEvidence;
+import com.garmin.analytics.chat.model.PeriodSelection;
 import com.garmin.analytics.chat.model.QueryEvidence.MetricValue;
+import com.garmin.analytics.chat.model.QueryEvidence;
 import com.garmin.analytics.chat.model.QueryIntent.Aggregation;
 import com.garmin.analytics.chat.model.QueryIntent.Metric;
 import java.math.BigDecimal;

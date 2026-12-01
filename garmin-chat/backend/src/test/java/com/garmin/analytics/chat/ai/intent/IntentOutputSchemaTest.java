@@ -8,11 +8,11 @@ import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
-class RoutingSchemaTest {
+class IntentOutputSchemaTest {
 
   @Test
   void suppliesCompactDisjointPeriodsAndCanonicalMetricNames() {
-    var root = ChatTestSupport.JSON.valueToTree(RoutingSchema.generate());
+    var root = ChatTestSupport.JSON.valueToTree(IntentOutputSchema.generate());
     var selection = root.at("/anyOf/2/properties/selection/properties");
     assertThat(selection.at("/metrics/items/enum"))
         .map(node -> node.asText())

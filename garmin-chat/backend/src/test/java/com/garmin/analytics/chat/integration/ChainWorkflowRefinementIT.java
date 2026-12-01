@@ -4,7 +4,7 @@ import static com.garmin.analytics.chat.support.ChatTestSupport.PROPERTIES;
 import static com.garmin.analytics.chat.support.ChatTestSupport.WEEK;
 import static com.garmin.analytics.chat.support.ChatTestSupport.analyze;
 import static com.garmin.analytics.chat.support.ChatTestSupport.response;
-import static com.garmin.analytics.chat.support.ChatTestSupport.routing;
+import static com.garmin.analytics.chat.support.ChatTestSupport.isIntentRequest;
 import static com.garmin.analytics.chat.support.ChatTestSupport.service;
 import static com.garmin.analytics.chat.support.ChatTestSupport.verifiedExplanation;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -15,7 +15,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.garmin.analytics.chat.ai.ChatModelAvailability.Status;
+import com.garmin.analytics.chat.ai.model.ChatModelAvailability.Status;
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
 import com.garmin.analytics.chat.repository.DailySummaryRepository;
 import com.garmin.analytics.chat.support.ChatTestSupport;
@@ -56,7 +56,7 @@ class ChainWorkflowRefinementIT {
     });
     var chat = service(repository, prompt -> {
       var instructions = prompt.getSystemMessage().getText();
-      if (routing(prompt)) {
+      if (isIntentRequest(prompt)) {
         if (instructions.contains("Intent evaluation feedback:")) {
           events.add("repair");
           assertThat(instructions).contains("One explicit date is missing");
@@ -190,7 +190,7 @@ class ChainWorkflowRefinementIT {
           List.of(ChatTestSupport.result(call.getArgument(0), "300")));
     }
     var chat = service(repository, prompt -> {
-      if (routing(prompt)) {
+      if (isIntentRequest(prompt)) {
         if (!repairIntent) {
           return response(analyze(WEEK));
         }

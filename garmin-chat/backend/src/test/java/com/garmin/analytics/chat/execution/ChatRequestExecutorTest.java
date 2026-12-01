@@ -6,7 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.garmin.analytics.chat.ai.ModelTransport;
+import com.garmin.analytics.chat.ai.model.ModelTransport;
 import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.execution.exception.ChatRequestInterruptedException;
 import java.io.InputStream;

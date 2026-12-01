@@ -1,8 +1,8 @@
-package com.garmin.analytics.chat.ai;
+package com.garmin.analytics.chat.ai.explanation;
 
-import com.garmin.analytics.chat.ai.EvidenceExplainer.Candidate;
-import com.garmin.analytics.chat.ai.ExplanationEvaluator.Assessment;
-import com.garmin.analytics.chat.ai.ExplanationEvaluator.Evaluation;
+import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer.Candidate;
+import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Assessment;
+import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Evaluation;
 import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.model.QueryEvidence;
 import java.time.LocalDate;

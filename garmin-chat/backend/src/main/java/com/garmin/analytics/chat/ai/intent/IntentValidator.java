@@ -4,9 +4,9 @@ import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.model.AnalyticsSelection;
 import com.garmin.analytics.chat.model.PeriodSelection;
-import com.garmin.analytics.chat.model.QueryIntent;
 import com.garmin.analytics.chat.model.QueryIntent.Aggregation;
 import com.garmin.analytics.chat.model.QueryIntent.Metric;
+import com.garmin.analytics.chat.model.QueryIntent;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.LocalDate;
@@ -40,7 +40,7 @@ public class IntentValidator {
 
   public AnalyticalIntent validate(IntentOutput output, LocalDate referenceDate) {
     validateShape(output);
-    return switch (output.route()) {
+    return switch (output.outcome()) {
       case ANALYZE -> validateAnalysis(output.selection(), referenceDate);
       case CLARIFY -> new AnalyticalIntent.Clarify(output.target());
       case UNSUPPORTED -> new AnalyticalIntent.Unsupported(output.reason());
@@ -116,7 +116,7 @@ public class IntentValidator {
   }
 
   private static void validateShape(IntentOutput output) {
-    boolean consistent = switch (output.route()) {
+    boolean consistent = switch (output.outcome()) {
       case ANALYZE -> output.selection() != null && output.target() == null
           && output.question() == null && output.reason() == null;
       case CLARIFY -> output.selection() == null && output.target() != null

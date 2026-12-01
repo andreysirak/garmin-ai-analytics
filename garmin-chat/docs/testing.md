@@ -128,7 +128,7 @@ Surefire discovers isolated `*Test` classes with `mvn test`. Failsafe discovers
 
 | Suite | Classes | Boundary |
 | --- | --- | --- |
-| Unit | `ChatModelAvailabilityOllamaImplTest`, `PromptBudgetTest`, `RoutingSchemaTest`, `ChatRequestExecutorTest` | Model availability, budgets, routing schema and request execution in isolation |
+| Unit | `ChatModelAvailabilityOllamaImplTest`, `ChatModelExecutorTest`, `PromptBudgetTest`, `IntentOutputSchemaTest`, `ChatRequestExecutorTest` | Model availability, budgets, intent schema and request execution in isolation |
 | Unit | `ExplanationEvaluatorTest`, `EvaluatorOptimizerTest`, `IntentValidatorTest`, `EvidenceValidatorTest`, `DailySummaryRepositoryPostgresImplTest`, `PostgresMetricAggregationTest` | Evaluation, timeout, intent and scalar evidence validation plus repository bindings with stubbed dependencies |
 | Offline integration | `ChatConfigurationIT`, `GarminChatControllerIT`, `GarminChatFlowIT`, `GarminChatServiceIT`, `ChatDiagnosticsIT`, `ProductionEvaluationContractIT`, `ChainWorkflowRefinementIT` | Spring configuration, MVC, fixed workflow, bounded revisions, cancellation, diagnostics and evaluation contracts with fake external boundaries |
 | PostgreSQL integration | `PostgresMetricAggregationIT` | Production aggregation SQL and reader behavior against explicitly configured PostgreSQL |
@@ -154,8 +154,8 @@ mvn -B -ntp -f garmin-chat/backend/pom.xml -Pchat-postgres verify
 ```
 
 `make chat-eval-component-test` runs the production evaluation contract,
-HTTP flow, prompt budget, schema, deterministic evaluator and refinement
-tests. The synthetic evaluator replay reports the acceptance boundary in
+HTTP flow, model setup and readiness, prompt budget, schema,
+deterministic evaluator and refinement tests. The synthetic evaluator replay reports the acceptance boundary in
 [ADR 0004](../../docs/decisions/0004-chat-chain-workflow.md#verification-and-evolution).
 It does not establish real-model accuracy or response latency. `make chat-eval-sql-test` runs the
 same PostgreSQL checks as `make chat-postgres-integration-test`.
@@ -177,3 +177,25 @@ mapping and the real Spring AI client with mocked JDBC and HTTP boundaries.
 For earlier test counts and their limitations, see the
 [historical verification note](../../docs/verification/0076-chat-checks-reference.md).
 Those results do not establish that the current revision passes.
+
+
+## Live Ollama structured output
+
+With Java 25 and the configured model already installed in a running Ollama
+instance, run the opt-in Failsafe profile:
+
+```sh
+mvn -B -ntp -f garmin-chat/backend/pom.xml -Pchat-live-ollama verify
+```
+
+Use the backend's `OLLAMA_BASE_URL` and `OLLAMA_MODEL` overrides when needed.
+The profile selects only `OllamaIntentSmokeIT`. It sends one synthetic
+question with the production intent schema and asserts the exact validated
+step-count intent through the strict parser and validator. It uses no
+database or Garmin data. An unreachable Ollama server, missing model, or
+incorrect response fails the requested check.
+
+This profile is separate from metadata readiness and default offline
+verification. A successful run checks the specific configured model and case.
+Use the standalone AI evaluation suite for broader runtime quality and
+latency measurements.

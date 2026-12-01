@@ -1,6 +1,6 @@
-package com.garmin.analytics.chat.ai;
+package com.garmin.analytics.chat.ai.model;
 
-import com.garmin.analytics.chat.ai.exception.ChatModelUnavailableException;
+import com.garmin.analytics.chat.ai.model.exception.ChatModelUnavailableException;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
 import com.garmin.analytics.chat.execution.ChatExecutionContext;
@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,12 +32,13 @@ public class ChatModelTurnAdvisor implements CallAdvisor {
 
   private static final Logger log = LoggerFactory.getLogger(ChatModelTurnAdvisor.class);
 
-  private final GarminChatProperties properties;
-  private final ChatDiagnostics diagnostics;
+  private final GarminChatProperties garminChatProperties;
+  private final ChatDiagnostics chatDiagnostics;
 
-  public ChatModelTurnAdvisor(GarminChatProperties properties, ChatDiagnostics diagnostics) {
-    this.properties = properties;
-    this.diagnostics = diagnostics;
+  public ChatModelTurnAdvisor(GarminChatProperties garminChatProperties,
+      ChatDiagnostics chatDiagnostics) {
+    this.garminChatProperties = garminChatProperties;
+    this.chatDiagnostics = chatDiagnostics;
   }
 
   @Override
@@ -51,7 +53,9 @@ public class ChatModelTurnAdvisor implements CallAdvisor {
 
   @Override
   public ChatClientResponse adviseCall(ChatClientRequest request, CallAdvisorChain chain) {
-    var executionContext = (ChatExecutionContext) request.context().get(EXECUTION_CONTEXT);
+    if (!(request.context().get(EXECUTION_CONTEXT) instanceof ChatExecutionContext executionContext)) {
+      throw new IllegalStateException("A chat model call requires a request execution context");
+    }
     int turn = executionContext.startModelCall();
     long started = System.nanoTime();
     recordRequest(turn, request.prompt());
@@ -74,14 +78,17 @@ public class ChatModelTurnAdvisor implements CallAdvisor {
     int characters = prompt.getInstructions().stream().map(Message::getText)
         .mapToInt(String::length).sum();
     log.info("model_started turn={} prompt_chars={} context_tokens={} response_tokens={} "
-            + "prompt_sha256={}", turn, characters, properties.contextTokens(),
-        properties.responseTokens(), fingerprint(prompt.getSystemMessage().getText()));
-    if (diagnostics.enabled()) {
-      var options = (ToolCallingChatOptions) prompt.getOptions();
-      diagnostics.record("model_request", Map.of(
-          "turn", turn, "messages", prompt.getInstructions(), "options", options,
-          "tools", options.getToolCallbacks().stream().map(callback -> callback.getToolDefinition())
-              .toList()));
+            + "prompt_sha256={}", turn, characters, garminChatProperties.contextTokens(),
+        garminChatProperties.responseTokens(), fingerprint(prompt.getSystemMessage().getText()));
+    if (chatDiagnostics.enabled()) {
+      var options = prompt.getOptions();
+      var tools = options instanceof ToolCallingChatOptions toolOptions
+          ? toolOptions.getToolCallbacks().stream()
+              .map(callback -> callback.getToolDefinition()).toList()
+          : List.of();
+      chatDiagnostics.record("model_request", Map.of(
+          "turn", turn, "messages", prompt.getInstructions(),
+          "options", options == null ? Map.of() : options, "tools", tools));
     }
   }
 
@@ -95,8 +102,8 @@ public class ChatModelTurnAdvisor implements CallAdvisor {
         usageKnown ? usage.getCompletionTokens() : null,
         usageKnown ? usage.getTotalTokens() : null,
         response.getResult().getMetadata().getFinishReason());
-    if (diagnostics.enabled()) {
-      diagnostics.record("model_response", Map.of("turn", turn, "messages",
+    if (chatDiagnostics.enabled()) {
+      chatDiagnostics.record("model_response", Map.of("turn", turn, "messages",
           response.getResults().stream().map(generation -> generation.getOutput()).toList()));
     }
   }

@@ -15,6 +15,8 @@ eligible intent repair. `chat_route_selected` logs the validated outcome.
 A `verified_fallback` completion reports a deterministic explanation.
 `chat_completion` records the final outcome and evidence availability, and
 the request summary records total latency and model-call count.
+The existing event names and `route` fields are retained for trace compatibility.
+They describe intent resolution in the fixed chain.
 
 Normal logs include prompt character counts, context and response budgets, a
 SHA-256 fingerprint of system instructions, the SQL query name, catalog metric

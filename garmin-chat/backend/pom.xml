@@ -15,7 +15,7 @@
   <properties>
     <java.version>25</java.version>
     <spring-ai.version>1.1.8</spring-ai.version>
-    <chat.integration.groups>!postgres</chat.integration.groups>
+    <chat.integration.groups>!postgres &amp; !live-ollama</chat.integration.groups>
     <skipTests>false</skipTests>
     <chat.skipUnitTests>${skipTests}</chat.skipUnitTests>
   </properties>
@@ -98,6 +98,13 @@
       <id>chat-postgres</id>
       <properties>
         <chat.integration.groups>postgres</chat.integration.groups>
+        <chat.skipUnitTests>true</chat.skipUnitTests>
+      </properties>
+    </profile>
+    <profile>
+      <id>chat-live-ollama</id>
+      <properties>
+        <chat.integration.groups>live-ollama</chat.integration.groups>
         <chat.skipUnitTests>true</chat.skipUnitTests>
       </properties>
     </profile>

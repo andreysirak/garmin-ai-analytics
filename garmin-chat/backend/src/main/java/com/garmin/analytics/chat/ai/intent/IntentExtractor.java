@@ -7,57 +7,54 @@ import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.cfg.CoercionAction;
 import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
 import com.fasterxml.jackson.databind.type.LogicalType;
-import com.garmin.analytics.chat.ai.ChatModelAvailability;
-import com.garmin.analytics.chat.ai.SpringAiChatTurns;
+import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
+import com.garmin.analytics.chat.ai.model.ChatModelExecutor;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
-import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.util.Optional;
-import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 @Component
 public class IntentExtractor {
 
-  private final SpringAiChatTurns springAiChatTurns;
+  private final ChatModelExecutor chatModelExecutor;
   private final ChatModelAvailability chatModelAvailability;
   private final GarminChatPromptFactory garminChatPromptFactory;
-  private final PromptBudget promptBudget;
   private final ObjectReader objectReader;
 
-  public IntentExtractor(SpringAiChatTurns springAiChatTurns,
+  public IntentExtractor(@Qualifier("intentModelExecutor") ChatModelExecutor chatModelExecutor,
       ChatModelAvailability chatModelAvailability, GarminChatPromptFactory garminChatPromptFactory,
-      PromptBudget promptBudget, ObjectMapper objectMapper) {
-    this.springAiChatTurns = springAiChatTurns;
+      ObjectMapper objectMapper) {
+    this.chatModelExecutor = chatModelExecutor;
     this.chatModelAvailability = chatModelAvailability;
     this.garminChatPromptFactory = garminChatPromptFactory;
-    this.promptBudget = promptBudget;
     this.objectReader = strictReader(objectMapper);
   }
 
   public IntentOutput extract(String question, LocalDate referenceDate,
       ChatExecutionContext executionContext) {
-    var prompt = garminChatPromptFactory.routing(question, referenceDate);
-    if (!promptBudget.fits(prompt)) {
+    var prompt = garminChatPromptFactory.intentExtraction(question, referenceDate);
+    if (!chatModelExecutor.fits(prompt)) {
       throw new InvalidAnalyticsRequest("Your question is too long for the model context. "
           + "Please shorten it and specify a metric, calculation and clear period.");
     }
     executionContext.check();
     chatModelAvailability.requireAvailable();
-    return decode(springAiChatTurns.call(prompt, executionContext));
+    return decode(chatModelExecutor.call(prompt, executionContext));
   }
 
   /** An empty result means the full repair prompt would exceed the model context. */
   public Optional<IntentOutput> revise(String question, LocalDate referenceDate, String feedback,
       ChatExecutionContext executionContext) {
     var prompt = garminChatPromptFactory.reviseIntent(question, referenceDate, feedback);
-    if (!promptBudget.fits(prompt)) {
+    if (!chatModelExecutor.fits(prompt)) {
       return Optional.empty();
     }
-    return Optional.of(decode(springAiChatTurns.call(prompt, executionContext)));
+    return Optional.of(decode(chatModelExecutor.call(prompt, executionContext)));
   }
 
   private static ObjectReader strictReader(ObjectMapper mapper) {
@@ -77,13 +74,11 @@ public class IntentExtractor {
         .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
   }
 
-  private IntentOutput decode(ChatResponse response) {
-    var result = response.getResult();
-    if (response.hasToolCalls()
-        || "length".equalsIgnoreCase(result.getMetadata().getFinishReason())) {
+  private IntentOutput decode(ChatModelExecutor.Result result) {
+    if (result.toolCall() || result.truncated()) {
       throw malformedOutput(null);
     }
-    return parse(result.getOutput().getText());
+    return parse(result.text());
   }
 
   private IntentOutput parse(String content) {
@@ -93,7 +88,7 @@ public class IntentExtractor {
     try {
       // Checking duplicates requires reading a tree before binding to the typed DTO.
       IntentOutput output = objectReader.readValue(objectReader.readTree(content));
-      if (output != null && output.route() != null) {
+      if (output != null && output.outcome() != null) {
         return output;
       }
     } catch (IOException | IllegalArgumentException malformed) {

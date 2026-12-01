@@ -39,6 +39,26 @@ and [Chain Workflow ADR](decisions/0004-chat-chain-workflow.md).
 Real-model reliability is tracked in
 [#66](https://github.com/andreysirak/garmin-ai-analytics/issues/66).
 
+### Model integration
+
+```mermaid
+flowchart LR
+    S[GarminChatServiceImpl] --> I[Intent extraction]
+    S --> E[Evidence explanation]
+    I --> M[Configured ChatModelExecutor]
+    E --> M
+    M --> C[Shared Spring AI ChatClient]
+    C --> A[ChatModelTurnAdvisor]
+    A --> P[Spring AI ChatModel]
+    O[OllamaChatConfiguration] -. task options and schema .-> M
+```
+
+The request executor owns the shared deadline. Each model executor uses
+the context for a single call. Ollama-specific options are wired in
+configuration, and its health adapter uses a lightweight metadata check.
+The [live schema smoke test](../garmin-chat/docs/testing.md#live-ollama-structured-output)
+verifies inference separately.
+
 PostgreSQL persistence across kind recreation is configured under
 [database storage](database-storage.md): separate Mac-backed directories, static
 PV/PVC bindings and mount/ownership/permission checks before startup. Local

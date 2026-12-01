@@ -126,7 +126,7 @@ help:
 	@echo "  make chat-integration-test  - Run offline backend integration tests"
 	@echo "  make chat-postgres-integration-test - Run explicit PostgreSQL integration tests"
 	@echo "  make chat-eval-test         - Standalone Java evaluation and loopback stub tests"
-	@echo "  make chat-eval-component-test - Production routing, prompt, advisor and AI flow tests"
+	@echo "  make chat-eval-component-test - Production intent, model configuration and AI flow tests"
 	@echo "  make chat-eval-build        - Build the standalone evaluation CLI"
 	@echo "  make chat-eval-list         - List versioned AI evaluation cases without a model or database"
 	@echo "  make chat-eval-model        - Evaluate installed Ollama model (requires EVAL_OUTPUT)"
@@ -437,8 +437,9 @@ chat-eval-test:
 	$(EVAL_MAVEN) test
 
 chat-eval-component-test:
-	$(CHAT_MAVEN) -Dtest=PromptBudgetTest,RoutingSchemaTest,ExplanationEvaluatorTest \
-		-Dit.test=ProductionEvaluationContractIT,GarminChatFlowIT,ChainWorkflowRefinementIT verify
+	$(CHAT_MAVEN) \
+		-Dtest=PromptBudgetTest,IntentOutputSchemaTest,ExplanationEvaluatorTest,ChatModelExecutorTest,ChatModelAvailabilityOllamaImplTest \
+		-Dit.test=ProductionEvaluationContractIT,GarminChatFlowIT,ChainWorkflowRefinementIT,ChatConfigurationIT verify
 
 chat-eval-build:
 	$(EVAL_MAVEN) -DskipTests package

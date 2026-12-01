@@ -1,14 +1,14 @@
 package com.garmin.analytics.chat.service.impl;
 
 import com.garmin.analytics.chat.ai.ChatCompletion;
-import com.garmin.analytics.chat.ai.EvaluatorOptimizer;
-import com.garmin.analytics.chat.ai.EvidenceExplainer;
+import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer;
+import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer;
 import com.garmin.analytics.chat.ai.intent.AnalyticalIntent;
 import com.garmin.analytics.chat.ai.intent.IntentExtractor;
 import com.garmin.analytics.chat.ai.intent.IntentOutput;
 import com.garmin.analytics.chat.ai.intent.IntentRefinement;
-import com.garmin.analytics.chat.ai.intent.IntentValidator;
 import com.garmin.analytics.chat.ai.intent.IntentValidator.IncompletePeriod;
+import com.garmin.analytics.chat.ai.intent.IntentValidator;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.analytics.garmin.EvidenceValidator;
 import com.garmin.analytics.chat.analytics.garmin.MetricAggregationService;
@@ -70,7 +70,7 @@ public class GarminChatServiceImpl implements GarminChatService {
       return chatCompletion.failed(rejected.getMessage(), null);
     } finally {
       log.info("chat_routing route={} outcome={} elapsed_ms={}",
-          extracted == null ? "unknown" : extracted.route(), intent == null ? "FAIL" : "PASS",
+          extracted == null ? "unknown" : extracted.outcome(), intent == null ? "FAIL" : "PASS",
           (System.nanoTime() - started) / 1_000_000);
     }
     if (intent instanceof AnalyticalIntent.Clarify clarify) {

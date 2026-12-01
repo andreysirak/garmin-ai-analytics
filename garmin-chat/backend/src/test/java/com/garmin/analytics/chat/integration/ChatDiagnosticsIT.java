@@ -15,8 +15,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.garmin.analytics.chat.ai.intent.IntentValidator;
-import com.garmin.analytics.chat.support.ChatTestSupport;
 import com.garmin.analytics.chat.support.ChatTestSupport.AggregationLoader;
+import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -33,7 +33,7 @@ class ChatDiagnosticsIT {
       var requestIds = new ArrayList<String>();
       var service = service((AggregationLoader) query -> List.of(result(query, "123")), prompt -> {
         requestIds.add(MDC.get("chatRequestId"));
-        return response(ChatTestSupport.routing(prompt)
+        return response(ChatTestSupport.isIntentRequest(prompt)
             ? ChatTestSupport.analyze(WEEK) : ChatTestSupport.verifiedExplanation(prompt));
       });
       MDC.put("chatRequestId", "outer-request");

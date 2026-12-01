@@ -1,15 +1,16 @@
-package com.garmin.analytics.chat.ai;
+package com.garmin.analytics.chat.ai.explanation;
 
-import static com.garmin.analytics.chat.ai.ExplanationEvaluator.Evaluation.FAIL;
-import static com.garmin.analytics.chat.ai.ExplanationEvaluator.Evaluation.NEEDS_IMPROVEMENT;
-import static com.garmin.analytics.chat.ai.ExplanationEvaluator.Evaluation.PASS;
+import static com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Evaluation.FAIL;
+import static com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Evaluation.NEEDS_IMPROVEMENT;
+import static com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Evaluation.PASS;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.garmin.analytics.chat.ai.EvidenceExplainer.Candidate;
+import com.garmin.analytics.chat.ai.ChatCompletion;
+import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer.Candidate;
 import com.garmin.analytics.chat.model.DataCoverage;
 import com.garmin.analytics.chat.model.DateRange;
-import com.garmin.analytics.chat.model.QueryEvidence;
 import com.garmin.analytics.chat.model.QueryEvidence.MetricValue;
+import com.garmin.analytics.chat.model.QueryEvidence;
 import com.garmin.analytics.chat.model.QueryIntent.Aggregation;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.math.BigDecimal;

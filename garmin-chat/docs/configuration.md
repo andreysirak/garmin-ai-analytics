@@ -23,12 +23,12 @@ Inference uses CPU, one loaded model, one concurrent inference and one queued
 request. Requests/limits/model are configurable. Keep the configured context
 within the selected model's supported window and available memory.
 
-Ollama publishes a [tool-enabled template for this exact tag](https://ollama.com/library/qwen2.5:1.5b-instruct-q4_K_M/blobs/eb4402837c78).
-The installed model must advertise `tools` through `/api/show`. The library
-template and availability check establish compatibility with the configured
-model. The chain uses native structured output with tool execution
-disabled. Live evaluations measure whether the route, selected inputs and
-final explanation are correct.
+The chain uses Ollama's [native structured output](https://docs.ollama.com/capabilities/structured-outputs)
+for intent extraction. `OllamaChatConfiguration` applies the intent schema,
+response token limit, and disabled tool execution. The prompt factory
+assembles instructions, user text and evidence. Intent and explanation
+share the configured Spring AI model today. Their executor beans are
+wired by task.
 
 CPU inference can take time even with compact evidence. A supported question
 usually uses one turn for intent and one for explanation. Each stage permits
@@ -53,6 +53,21 @@ The local file is ignored by Git and optional. It can change model, context,
 resources, timezone and response reserve. It contains no fixed dates or personal
 profile ID. Existing overrides are preserved. Offline checks do not deploy workloads.
 
+
+## Model readiness
+
+The `/actuator/health/ollamaModel` endpoint checks `/api/show` to determine
+whether Ollama can inspect the configured model. The `model` and
+`initialization` fields remain available. A nonempty capability list without
+`completion` marks the model incompatible. Missing or empty metadata leaves
+compatibility unknown and still permits a request. Tool-calling support is
+irrelevant to this chain. An unavailable or explicitly incompatible model
+returns HTTP 503 with `Retry-After: 10`.
+
+The metadata check does not run inference or verify native schema behavior.
+Use the [opt-in Ollama smoke test](testing.md#live-ollama-structured-output)
+for a real structured generation. Production responses still have to pass
+strict parsing and deterministic validation.
 
 ## Sources of truth
 

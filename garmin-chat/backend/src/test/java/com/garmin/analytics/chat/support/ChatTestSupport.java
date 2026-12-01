@@ -3,21 +3,21 @@ package com.garmin.analytics.chat.support;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.garmin.analytics.chat.ai.ChatCompletion;
-import com.garmin.analytics.chat.ai.ChatModelAvailability;
-import com.garmin.analytics.chat.ai.ChatModelTurnAdvisor;
-import com.garmin.analytics.chat.ai.EvaluatorOptimizer;
-import com.garmin.analytics.chat.ai.EvidenceExplainer;
-import com.garmin.analytics.chat.ai.ExplanationEvaluator;
-import com.garmin.analytics.chat.ai.SpringAiChatTurns;
+import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer;
+import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer;
+import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator;
 import com.garmin.analytics.chat.ai.intent.IntentExtractor;
 import com.garmin.analytics.chat.ai.intent.IntentRefinement;
 import com.garmin.analytics.chat.ai.intent.IntentValidator;
+import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
+import com.garmin.analytics.chat.ai.model.ChatModelTurnAdvisor;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.analytics.garmin.EvidenceValidator;
 import com.garmin.analytics.chat.analytics.garmin.MetricAggregationService;
 import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.config.GarminChatProperties;
+import com.garmin.analytics.chat.config.OllamaChatConfiguration;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
 import com.garmin.analytics.chat.execution.ChatRequestExecutor;
 import com.garmin.analytics.chat.model.DailySummary;
@@ -78,15 +78,19 @@ public final class ChatTestSupport {
     var prompts = new GarminChatPromptFactory(properties,
         new ClassPathResource("prompts/garmin-chat-system.txt"),
         new ClassPathResource("prompts/period-selection-rules.txt"),
-        new ClassPathResource("prompts/garmin-routing-system.txt"),
+        new ClassPathResource("prompts/garmin-intent-extraction-system.txt"),
         new ClassPathResource("prompts/garmin-answer-instructions.txt"));
     var diagnostics = new ChatDiagnostics(JSON);
-    var turns = new SpringAiChatTurns(ChatClient.builder(model),
+    var configuration = new OllamaChatConfiguration();
+    var chatClient = configuration.garminChatClient(ChatClient.builder(model),
         new ChatModelTurnAdvisor(properties, diagnostics));
     var completion = new ChatCompletion();
-    var extractor = new IntentExtractor(turns, availability, prompts, budget, JSON);
+    var intentModelExecutor = configuration.intentModelExecutor(chatClient, properties, budget);
+    var extractor = new IntentExtractor(intentModelExecutor, availability, prompts, JSON);
     var validator = new IntentValidator(properties, CLOCK);
-    var explainer = new EvidenceExplainer(turns, prompts, budget);
+    var explanationModelExecutor =
+        configuration.explanationModelExecutor(chatClient, properties, budget);
+    var explainer = new EvidenceExplainer(explanationModelExecutor, prompts);
     var evaluator = new EvaluatorOptimizer(new ExplanationEvaluator(), explainer);
     return new GarminChatServiceImpl(new ChatRequestExecutor(new ChatExecutionProperties(timeout)),
         extractor, validator, new IntentRefinement(extractor, validator),
@@ -111,10 +115,10 @@ public final class ChatTestSupport {
   }
 
   public static ChatModel routed(String selection, ChatModel model) {
-    return prompt -> routing(prompt) ? response(analyze(selection)) : model.call(prompt);
+    return prompt -> isIntentRequest(prompt) ? response(analyze(selection)) : model.call(prompt);
   }
 
-  public static boolean routing(Prompt prompt) {
+  public static boolean isIntentRequest(Prompt prompt) {
     return prompt.getOptions() instanceof OllamaChatOptions options && options.getFormat() != null;
   }
 

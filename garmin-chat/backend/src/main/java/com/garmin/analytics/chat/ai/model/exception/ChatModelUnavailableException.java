@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.ai.exception;
+package com.garmin.analytics.chat.ai.model.exception;
 
 public class ChatModelUnavailableException extends RuntimeException {
 
@@ -11,9 +11,9 @@ public class ChatModelUnavailableException extends RuntimeException {
     super(message);
   }
 
-  public static ChatModelUnavailableException toolsUnsupported() {
+  public static ChatModelUnavailableException textGenerationUnsupported() {
     return new ChatModelUnavailableException(
-        "Ollama does not report tool calling for the configured model. "
+        "The configured chat model does not advertise text generation. "
             + "Check the installed model's capabilities.");
   }
 }

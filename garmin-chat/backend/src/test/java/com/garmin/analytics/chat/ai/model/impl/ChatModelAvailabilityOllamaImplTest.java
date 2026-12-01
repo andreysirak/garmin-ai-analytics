@@ -1,16 +1,20 @@
-package com.garmin.analytics.chat.ai.impl;
+package com.garmin.analytics.chat.ai.model.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.ExpectedCount.twice;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
 import java.io.IOException;
 import java.net.http.HttpTimeoutException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.ollama.api.OllamaApi;
 import org.springframework.boot.actuate.health.Status;
 import org.springframework.http.HttpStatus;
@@ -49,14 +53,38 @@ class ChatModelAvailabilityOllamaImplTest {
   }
 
   @Test
-  void flagsModelsWithoutToolCapability() {
+  void acceptsTextGenerationModelsWithoutToolCapability() {
     server.expect(requestTo("http://ollama:11434/api/show"))
         .andRespond(withSuccess("{\"capabilities\":[\"completion\"]}", MediaType.APPLICATION_JSON));
 
     var health = indicator.health();
+    assertThat(health.getStatus()).isEqualTo(Status.UP);
+    assertThat(health.getDetails()).containsEntry("initialization", "available");
+    server.verify();
+  }
+
+  @Test
+  void rejectsExplicitlyIncompatibleCapabilityMetadata() {
+    server.expect(requestTo("http://ollama:11434/api/show"))
+        .andRespond(withSuccess("{\"capabilities\":[\"embedding\"]}", MediaType.APPLICATION_JSON));
+
+    var health = indicator.health();
     assertThat(health.getStatus()).isEqualTo(Status.DOWN);
-    assertThat(health.getDetails())
-        .containsEntry("initialization", "tool calling capability not reported");
+    assertThat(health.getDetails()).containsEntry("model", "qwen2.5:1.5b-instruct-q4_K_M")
+        .containsEntry("initialization", "text generation capability not reported");
+    server.verify();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"{}", "{\"capabilities\":[]}"})
+  void treatsMissingCapabilitiesAsUnknownWithoutFailingAvailability(String response) {
+    server.expect(twice(), requestTo("http://ollama:11434/api/show"))
+        .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
+
+    assertThat(indicator.status()).isEqualTo(ChatModelAvailability.Status.CAPABILITIES_UNKNOWN);
+    var health = indicator.health();
+    assertThat(health.getStatus()).isEqualTo(Status.UP);
+    assertThat(health.getDetails()).containsEntry("initialization", "available");
     server.verify();
   }
 

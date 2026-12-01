@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.ai;
+package com.garmin.analytics.chat.ai.explanation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -6,9 +6,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.garmin.analytics.chat.ai.EvidenceExplainer.Candidate;
-import com.garmin.analytics.chat.ai.ExplanationEvaluator.Assessment;
-import com.garmin.analytics.chat.ai.ExplanationEvaluator.Evaluation;
+import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer.Candidate;
+import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Assessment;
+import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Evaluation;
 import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.execution.ChatRequestExecutor;
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;

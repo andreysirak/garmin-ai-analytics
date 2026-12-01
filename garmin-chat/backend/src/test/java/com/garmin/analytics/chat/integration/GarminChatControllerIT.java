@@ -8,14 +8,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.garmin.analytics.chat.ai.model.ChatModelAvailability.Status;
 import com.garmin.analytics.chat.controller.ChatExceptionHandler;
 import com.garmin.analytics.chat.controller.GarminChatController;
 import com.garmin.analytics.chat.service.GarminChatService;
-import com.garmin.analytics.chat.support.ChatTestSupport;
 import com.garmin.analytics.chat.support.ChatTestSupport.AggregationLoader;
+import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -123,6 +125,23 @@ class GarminChatControllerIT {
         .andExpect(jsonPath("$.detail").value(
             "The chat model is initializing or unavailable. Please retry shortly. "
             + "Check the model-pull Job and Ollama status if this persists."));
+  }
+
+  @Test
+  void returns503AndRetryHintForAnIncompatibleModel() throws Exception {
+    var mvc = mvc(ChatTestSupport.service((AggregationLoader) query -> {
+      throw new AssertionError("An incompatible model must not query PostgreSQL");
+    }, prompt -> {
+      throw new AssertionError("An incompatible model must not run inference");
+    }, () -> Status.TEXT_GENERATION_UNSUPPORTED,
+        ChatTestSupport.PROPERTIES, Duration.ofSeconds(10)));
+
+    mvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"message\":\"Total steps yesterday?\"}"))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(header().string("Retry-After", "10"))
+        .andExpect(jsonPath("$.detail").value(
+            org.hamcrest.Matchers.containsString("does not advertise text generation")));
   }
 
   @Test

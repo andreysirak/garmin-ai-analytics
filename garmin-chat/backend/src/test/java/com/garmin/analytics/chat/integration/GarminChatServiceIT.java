@@ -15,8 +15,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.garmin.analytics.chat.ai.ChatModelAvailability.Status;
-import com.garmin.analytics.chat.ai.exception.ChatModelUnavailableException;
+import com.garmin.analytics.chat.ai.model.ChatModelAvailability.Status;
+import com.garmin.analytics.chat.ai.model.exception.ChatModelUnavailableException;
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
 import com.garmin.analytics.chat.model.DataCoverage;
 import com.garmin.analytics.chat.model.MetricAggregation;
@@ -98,7 +98,7 @@ class GarminChatServiceIT {
       var options = (ToolCallingChatOptions) prompt.getOptions();
       assertThat(options.getInternalToolExecutionEnabled()).isFalse();
       assertThat(options.getToolCallbacks()).isEmpty();
-      assertThat(ChatTestSupport.routing(prompt)).isTrue();
+      assertThat(ChatTestSupport.isIntentRequest(prompt)).isTrue();
       return response(ChatTestSupport.clarify("METRIC", "Which activity metric do you mean?"));
     });
     var answer = chat.answer("How active was I last week?");
@@ -308,13 +308,13 @@ class GarminChatServiceIT {
   }
 
   @Test
-  void rejectsModelsWithoutToolCapability() throws IOException {
+  void rejectsModelsWithoutTextGenerationCapability() throws IOException {
     var chat = service(repository, prompt -> {
       throw new AssertionError("An incompatible model must not be called");
-    }, () -> Status.TOOLS_UNSUPPORTED, PROPERTIES, Duration.ofSeconds(10));
+    }, () -> Status.TEXT_GENERATION_UNSUPPORTED, PROPERTIES, Duration.ofSeconds(10));
 
     assertThatThrownBy(() -> chat.answer("Synthetic question"))
-        .isInstanceOf(ChatModelUnavailableException.class).hasMessageContaining("tool calling");
+        .isInstanceOf(ChatModelUnavailableException.class).hasMessageContaining("text generation");
     verifyNoInteractions(repository);
   }
 
@@ -344,7 +344,7 @@ class GarminChatServiceIT {
     var chat = service(repository, prompt -> {
       String question = prompt.getUserMessage().getText();
       var selection = question.equals("Yesterday") ? WEEK.replace("LAST_WEEK", "YESTERDAY") : WEEK;
-      if (ChatTestSupport.routing(prompt)) {
+      if (ChatTestSupport.isIntentRequest(prompt)) {
         return response(ChatTestSupport.analyze(selection));
       }
       evidenceReady.countDown();

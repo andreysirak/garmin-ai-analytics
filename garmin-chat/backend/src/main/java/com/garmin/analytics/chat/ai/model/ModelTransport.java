@@ -1,6 +1,6 @@
-package com.garmin.analytics.chat.ai;
+package com.garmin.analytics.chat.ai.model;
 
-import com.garmin.analytics.chat.ai.exception.ChatModelUnavailableException;
+import com.garmin.analytics.chat.ai.model.exception.ChatModelUnavailableException;
 import com.garmin.analytics.chat.execution.exception.ChatRequestInterruptedException;
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
 import java.net.SocketTimeoutException;

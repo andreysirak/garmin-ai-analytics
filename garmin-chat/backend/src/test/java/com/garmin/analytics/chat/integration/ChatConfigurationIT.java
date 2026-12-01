@@ -3,8 +3,9 @@ package com.garmin.analytics.chat.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.garmin.analytics.chat.GarminChatApplication;
-import com.garmin.analytics.chat.ai.ChatModelAvailability;
-import com.garmin.analytics.chat.ai.EvaluatorOptimizer;
+import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer;
+import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
+import com.garmin.analytics.chat.ai.model.ChatModelExecutor;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.analytics.garmin.MetricAggregationService;
 import com.garmin.analytics.chat.config.ChatExecutionProperties;
@@ -42,6 +43,9 @@ class ChatConfigurationIT {
       assertThat(context).hasSingleBean(GarminChatServiceImpl.class);
       assertThat(context).hasSingleBean(ChatModel.class);
       assertThat(context).hasSingleBean(ChatClient.Builder.class);
+      assertThat(context).hasSingleBean(ChatClient.class);
+      assertThat(context.getBeansOfType(ChatModelExecutor.class))
+          .containsOnlyKeys("intentModelExecutor", "explanationModelExecutor");
       assertThat(context).hasSingleBean(ChatModelAvailability.class);
       assertThat(context).hasSingleBean(DailySummaryRepository.class);
       assertThat(context).hasSingleBean(MetricAggregationService.class);

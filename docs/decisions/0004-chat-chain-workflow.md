@@ -65,6 +65,47 @@ grounding limits. This revision keeps verification deterministic pending
 measured live benefit for a judge. The action feedback contains no raw
 candidate text or private evidence.
 
+## Model integration
+
+The application depends on focused intent and explanation capabilities.
+Spring AI's `ChatModel` is the provider boundary and `ChatClient` supplies
+model interaction. A second provider gateway would duplicate those contracts.
+`OllamaChatConfiguration` shares one configured client across two static
+executors, one for intent and one for explanation. Changing the model for a
+task would change that wiring. Specialized agents could later reuse the same
+model boundary and trusted analytics separately from this chain.
+
+`GarminChatPromptFactory` owns prompt content. The renamed
+`garmin-intent-extraction-system.txt` retains its original text. Configuration
+owns Ollama's native `format` for the intent schema, the output limit, and the
+disabled tool-execution flag. The explanation uses the same generation
+settings without the schema. The pinned integration keeps Ollama options in
+configuration to preserve its wire and trace representation.
+`PromptBudget` accounts for the configured schema size and estimates message
+size conservatively in UTF-8 bytes for this local model. This is a heuristic
+that needs review if the model, tokenizer or message format changes.
+
+`ChatModelExecutor` executes one model call with the request context and
+checks the deadline around that call. It exposes text, truncation, and
+unexpected tool-call status. Registering `ChatModelTurnAdvisor` once on the
+client preserves per-call accounting, correlation, transport error mapping
+and scoped diagnostics. The overall lifecycle remains with
+`ChatRequestExecutor`.
+
+Availability uses Ollama's lightweight `/api/show`. Explicit metadata that
+rules out text generation is incompatible. Missing or empty metadata leaves
+capability compatibility unknown and allows an attempt. Actuator uses the
+existing `ollamaModel` endpoint and `model` and `initialization` keys. Its
+available status describes metadata readiness. The opt-in
+[`OllamaIntentSmokeIT`](../../garmin-chat/docs/testing.md#live-ollama-structured-output)
+tests the actual schema, generation, strict parser and deterministic intent
+validator. Every production response goes through those same validation
+steps. Future tool-using agents would supply their own capability requirements.
+
+The external `route` JSON key and enum values, frozen evaluation fixtures,
+existing diagnostic event names, and the safe HTTP error contract are
+retained. The internal Java intent types describe resolution outcomes.
+
 ## Execution and errors
 
 `ChatRequestExecutor` owns the request scope, propagates the correlation ID

@@ -100,9 +100,11 @@ unsupported operations and invalid complete periods end before SQL.
 
 `MetricAggregationService` calls the existing fixed, parameterized SQL for
 the server-configured profile. `EvidenceValidator` verifies the result before
-the model sees it. Both model stages use `SpringAiChatTurns`, `ChatClient` and
-a turn advisor for request accounting and diagnostics. Unexpected tool calls
-are rejected.
+the model sees it. Intent and explanation each have a configured
+`ChatModelExecutor` backed by the shared Spring AI `ChatClient`. The executor
+attaches the request context and returns normalized text, truncation and
+tool-call status. The advisor handles call accounting and diagnostics.
+Unexpected tool calls are rejected.
 
 Named periods require only their type. `LAST_N_DAYS` additionally needs `days`;
 `EXPLICIT` needs `startDate` and `endDate`. Omitted auxiliary fields use neutral
@@ -173,14 +175,17 @@ The backend uses packages under `com.garmin.analytics.chat`.
 | `controller` | HTTP validation and error responses |
 | `service.impl` | Fixed application workflow in `GarminChatServiceImpl` |
 | `execution` | Request correlation, deadline and cancellation |
-| `ai` | Model transport, explanation generation, deterministic evaluation and bounded revision |
+| `ai` | Application response formatting |
+| `ai.model` | Per-call execution, advisor, transport and availability contracts |
+| `ai.model.impl` | Ollama metadata and health integration |
+| `ai.explanation` | Explanation generation, deterministic evaluation and bounded revision |
 | `ai.intent` | Structured intent extraction, validation and missing-date repair |
 | `ai.prompt` | Prompt assembly from resources and context budgeting |
 | `analytics.garmin` | Scalar execution and evidence verification |
 | `repository` | Fixed SQL, bound parameters and result mapping |
 | `model` | Shared records and metric catalog |
 | `diagnostics` | Opt-in structured diagnostics |
-| `config` | Application and transport wiring |
+| `config` | Application wiring, task options and native Ollama schema configuration |
 
 See the [Chain Workflow ADR](../../docs/decisions/0004-chat-chain-workflow.md)
 for the extension boundary and current live-model risks. The legacy full-summary

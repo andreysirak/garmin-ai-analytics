@@ -1,24 +1,24 @@
-package com.garmin.analytics.chat.ai;
+package com.garmin.analytics.chat.ai.explanation;
 
+import com.garmin.analytics.chat.ai.model.ChatModelExecutor;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
-import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.model.QueryEvidence;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 @Component
 public class EvidenceExplainer {
 
-  private final SpringAiChatTurns springAiChatTurns;
+  private final ChatModelExecutor chatModelExecutor;
   private final GarminChatPromptFactory garminChatPromptFactory;
-  private final PromptBudget promptBudget;
 
-  public EvidenceExplainer(SpringAiChatTurns springAiChatTurns,
-      GarminChatPromptFactory garminChatPromptFactory, PromptBudget promptBudget) {
-    this.springAiChatTurns = springAiChatTurns;
+  public EvidenceExplainer(
+      @Qualifier("explanationModelExecutor") ChatModelExecutor chatModelExecutor,
+      GarminChatPromptFactory garminChatPromptFactory) {
+    this.chatModelExecutor = chatModelExecutor;
     this.garminChatPromptFactory = garminChatPromptFactory;
-    this.promptBudget = promptBudget;
   }
 
   public Optional<Candidate> generate(String question, QueryEvidence evidence,
@@ -26,14 +26,11 @@ public class EvidenceExplainer {
     executionContext.check();
     var prompt = garminChatPromptFactory.evaluatedAnalysis(
         question, evidence, feedback);
-    if (!promptBudget.fits(prompt)) {
+    if (!chatModelExecutor.fits(prompt)) {
       return Optional.empty();
     }
-    var response = springAiChatTurns.call(prompt, executionContext);
-    var result = response.getResult();
-    boolean truncated = "length".equalsIgnoreCase(result.getMetadata().getFinishReason());
-    return Optional.of(new Candidate(result.getOutput().getText(), truncated,
-        response.hasToolCalls()));
+    var result = chatModelExecutor.call(prompt, executionContext);
+    return Optional.of(new Candidate(result.text(), result.truncated(), result.toolCall()));
   }
 
   public record Candidate(String text, boolean truncated, boolean toolCall) {}

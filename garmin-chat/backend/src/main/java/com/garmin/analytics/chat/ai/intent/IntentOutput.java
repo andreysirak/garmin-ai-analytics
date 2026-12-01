@@ -7,13 +7,13 @@ import com.garmin.analytics.chat.model.AnalyticsSelection;
 
 @JsonPropertyOrder({"route", "selection", "target", "question", "reason"})
 public record IntentOutput(
-    @JsonProperty(required = true) Route route,
+    @JsonProperty(value = "route", required = true) Outcome outcome,
     AnalyticsSelection selection,
     ClarificationTarget target,
     String question,
     UnsupportedReason reason) {
 
-  public enum Route { ANALYZE, CLARIFY, UNSUPPORTED }
+  public enum Outcome { ANALYZE, CLARIFY, UNSUPPORTED }
 
   public enum ClarificationTarget { METRIC, CALCULATION, PERIOD, GOAL }
 }
