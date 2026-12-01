@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -18,7 +19,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class GarminChatPromptFactory {
 
-  private static final String EXPLANATION_GUIDANCE = """
+  private static final String EXPLANATION_GUIDANCE = "\n" + """
       Report each requested metric with its calculation, exact value and unit, or say it has no
       numeric readings. State the number of days with data out of the expected days for each metric.
       Label incomplete totals as partial. State the verified period using ISO dates or its exact
@@ -68,13 +69,13 @@ public class GarminChatPromptFactory {
         new SystemMessage("Verified Garmin evidence (JSON):\n" + JsonParser.toJson(evidence))));
   }
 
-  public Prompt evaluatedAnalysis(String question, QueryEvidence evidence,
-      String feedback) {
-    var instructions = "\n" + EXPLANATION_GUIDANCE;
-    if (feedback != null) {
-      instructions += "\nExplanation evaluation feedback: " + feedback;
-    }
-    return addSystemInstructions(analysis(question, evidence), instructions);
+  public Prompt initialExplanation(String question, QueryEvidence evidence) {
+    return addSystemInstructions(analysis(question, evidence), EXPLANATION_GUIDANCE);
+  }
+
+  public Prompt reviseExplanation(String question, QueryEvidence evidence, String feedback) {
+    return addSystemInstructions(analysis(question, evidence),
+        EXPLANATION_GUIDANCE + "\nExplanation evaluation feedback: " + Objects.requireNonNull(feedback));
   }
 
   private static Prompt addSystemInstructions(Prompt prompt, String instructions) {
