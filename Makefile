@@ -437,8 +437,8 @@ chat-eval-test:
 	$(EVAL_MAVEN) test
 
 chat-eval-component-test:
-	$(CHAT_MAVEN) -Dtest=PromptBudgetTest,RoutingSchemaTest \
-		-Dit.test=ProductionEvaluationContractIT,GarminChatFlowIT verify
+	$(CHAT_MAVEN) -Dtest=PromptBudgetTest,RoutingSchemaTest,ExplanationEvaluatorTest \
+		-Dit.test=ProductionEvaluationContractIT,GarminChatFlowIT,ChainWorkflowRefinementIT verify
 
 chat-eval-build:
 	$(EVAL_MAVEN) -DskipTests package

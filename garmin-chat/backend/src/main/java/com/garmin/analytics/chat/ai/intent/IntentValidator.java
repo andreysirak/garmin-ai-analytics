@@ -3,19 +3,15 @@ package com.garmin.analytics.chat.ai.intent;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.model.AnalyticsSelection;
-import com.garmin.analytics.chat.model.DateRange;
 import com.garmin.analytics.chat.model.PeriodSelection;
 import com.garmin.analytics.chat.model.QueryIntent;
 import com.garmin.analytics.chat.model.QueryIntent.Aggregation;
 import com.garmin.analytics.chat.model.QueryIntent.Metric;
 import java.time.Clock;
 import java.time.DateTimeException;
-import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,11 +70,13 @@ public class IntentValidator {
       throw new InvalidAnalyticsRequest("Choose one or more supported metrics and a calculation.");
     }
     var metrics = validateMetrics(fields, aggregation);
+    if (period == null) {
+      throw invalidPeriod();
+    }
     if (isRepairablePeriod(period, referenceDate)) {
       throw new IncompletePeriod();
     }
-    var range = resolvePeriod(period, referenceDate).orElseThrow(() -> new InvalidAnalyticsRequest(
-        "Please provide valid, ordered dates no later than today, or a clear relative period."));
+    var range = period.resolve(referenceDate).orElseThrow(IntentValidator::invalidPeriod);
     if (range.inclusiveDays() > garminChatProperties.maxQueryDays()) {
       throw new InvalidAnalyticsRequest("Please choose a period of at most "
           + garminChatProperties.maxQueryDays() + " calendar days (inclusive).");
@@ -133,9 +131,14 @@ public class IntentValidator {
     }
   }
 
+  private static InvalidAnalyticsRequest invalidPeriod() {
+    return new InvalidAnalyticsRequest(
+        "Please provide valid, ordered dates no later than today, or a clear relative period.");
+  }
+
   // Only a missing endpoint in an otherwise valid explicit date pair is safe to revisit.
   private static boolean isRepairablePeriod(PeriodSelection period, LocalDate today) {
-    if (period == null || period.type() != PeriodSelection.Type.EXPLICIT || period.days() != 0
+    if (period.type() != PeriodSelection.Type.EXPLICIT || period.days() != 0
         || period.startDate().isEmpty() == period.endDate().isEmpty()) {
       return false;
     }
@@ -167,63 +170,6 @@ public class IntentValidator {
       metrics.add(metric);
     }
     return metrics;
-  }
-
-  private Optional<DateRange> resolvePeriod(PeriodSelection selection, LocalDate today) {
-    if (selection == null || selection.type() == null) {
-      return Optional.empty();
-    }
-    try {
-      var range = selectedRange(selection, today);
-      if (range == null || range.startDate().getYear() < 1
-          || range.endDate().isBefore(range.startDate()) || range.endDate().isAfter(today)) {
-        return Optional.empty();
-      }
-      return Optional.of(range);
-    } catch (DateTimeException | ArithmeticException invalidSelection) {
-      // Model-generated dates are untrusted. Never query with malformed/ambiguous values.
-      return Optional.empty();
-    }
-  }
-
-  private DateRange selectedRange(PeriodSelection selection, LocalDate today) {
-    return switch (selection.type()) {
-      case EXPLICIT -> explicitRange(selection);
-      case LAST_N_DAYS -> rollingRange(selection, today);
-      case LAST_WEEK -> {
-        var monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        yield relativeRange(selection, monday.minusWeeks(1), monday.minusDays(1));
-      }
-      case THIS_WEEK -> relativeRange(selection,
-          today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)), today);
-      case LAST_MONTH -> relativeRange(selection,
-          today.withDayOfMonth(1).minusMonths(1), today.withDayOfMonth(1).minusDays(1));
-      case THIS_MONTH -> relativeRange(selection, today.withDayOfMonth(1), today);
-      case YESTERDAY -> relativeRange(selection, today.minusDays(1), today.minusDays(1));
-      case TODAY -> relativeRange(selection, today, today);
-    };
-  }
-
-  private DateRange explicitRange(PeriodSelection selection) {
-    if (selection.days() != 0 || !ISO_DATE.matcher(selection.startDate()).matches()
-        || !ISO_DATE.matcher(selection.endDate()).matches()) {
-      return null;
-    }
-    return new DateRange(LocalDate.parse(selection.startDate()),
-        LocalDate.parse(selection.endDate()));
-  }
-
-  private DateRange rollingRange(PeriodSelection selection, LocalDate today) {
-    if (selection.days() <= 0 || !selection.startDate().isEmpty() || !selection.endDate().isEmpty()) {
-      return null;
-    }
-    return new DateRange(today.minusDays(selection.days()), today.minusDays(1));
-  }
-
-  private DateRange relativeRange(PeriodSelection selection, LocalDate start, LocalDate end) {
-    return selection.startDate().isEmpty() && selection.endDate().isEmpty()
-        && selection.days() == 0
-        ? new DateRange(start, end) : null;
   }
 
   public static final class IncompletePeriod extends InvalidAnalyticsRequest {

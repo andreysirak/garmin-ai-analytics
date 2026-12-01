@@ -11,7 +11,7 @@ the HTTP thread and the request worker. Follow it through `chat_started`,
 and `chat_completed`. `chat_routing` logs the proposed route, validation
 outcome (`PASS` or `FAIL`) and duration. `chat_intent_evaluation` reports an
 eligible intent repair. `chat_route_selected` logs the validated outcome.
-`chat_explanation_evaluation` logs the attempt and its evaluation.
+`chat_explanation_evaluation` logs each attempt, its outcome, and safe feedback.
 A `verified_fallback` completion reports a deterministic explanation.
 `chat_completion` records the final outcome and evidence availability, and
 the request summary records total latency and model-call count.

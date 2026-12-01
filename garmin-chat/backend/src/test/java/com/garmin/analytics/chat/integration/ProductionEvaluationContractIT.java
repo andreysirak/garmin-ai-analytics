@@ -6,11 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.garmin.analytics.chat.ai.ChatCompletion;
 import com.garmin.analytics.chat.ai.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.ChatModelTurnAdvisor;
-import com.garmin.analytics.chat.ai.EvaluatorOptimizer;
-import com.garmin.analytics.chat.ai.EvidenceExplainer;
 import com.garmin.analytics.chat.ai.SpringAiChatTurns;
 import com.garmin.analytics.chat.ai.intent.AnalyticalIntent;
 import com.garmin.analytics.chat.ai.intent.IntentExtractor;
@@ -124,13 +121,12 @@ class ProductionEvaluationContractIT {
          "invalidTypeDays":0,"daysWithData":7,"zeroDays":0}}]}
         """, QueryEvidence.class);
     var base = prompts.analysis("Total steps last week?", evidence);
-    var runtime = prompts.evaluatedAnalysis("Total steps last week?", evidence,
-        List.of("Verified sentence."), "Return all facts.");
+    var runtime = prompts.evaluatedAnalysis("Total steps last week?", evidence, "Return all facts.");
     assertThat(runtime.getInstructions().getLast()).isEqualTo(base.getInstructions().getLast());
     assertThat(runtime.getUserMessage()).isEqualTo(base.getUserMessage());
     assertThat(runtime.getSystemMessage().getText())
         .startsWith(base.getSystemMessage().getText())
-        .contains("Verified sentence.", "Return all facts.");
+        .contains("verified period", "Return all facts.");
     assertThat(((OllamaChatOptions) runtime.getOptions()).getInternalToolExecutionEnabled())
         .isFalse();
   }
@@ -142,10 +138,9 @@ class ProductionEvaluationContractIT {
     var budget = new PromptBudget(PROPERTIES);
     var extractor = new IntentExtractor(turns, () -> ChatModelAvailability.Status.AVAILABLE,
         prompts, budget, JSON);
-    var completion = new ChatCompletion();
-    var optimizer = new EvaluatorOptimizer(extractor, validator,
-        new EvidenceExplainer(turns, prompts, budget), completion);
-    return executor().execute(context -> optimizer.extractValidatedIntent("Routing replay", context));
+    var referenceDate = validator.referenceDate();
+    return executor().execute(context ->
+        validator.validate(extractor.extract("Routing replay", referenceDate, context), referenceDate));
   }
 
   private static ChatResponse response(String text) {

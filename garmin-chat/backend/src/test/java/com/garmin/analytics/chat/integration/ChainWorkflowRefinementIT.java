@@ -42,6 +42,9 @@ class ChainWorkflowRefinementIT {
       + "Coverage: 7 of 7 days with numeric data.\n"
       + "Period: 2026-11-09 through 2026-11-15 (inclusive).";
 
+  private static final String PARAPHRASED_TOTAL = "You recorded a total of 300 steps last week, "
+      + "with data available for all seven days.";
+
   private final DailySummaryRepository repository = mock(DailySummaryRepository.class);
 
   @Test
@@ -65,10 +68,9 @@ class ChainWorkflowRefinementIT {
       assertThat(verifiedExplanation(prompt)).isEqualTo(VERIFIED);
       if (instructions.contains("Explanation evaluation feedback:")) {
         events.add("revise");
-        assertThat(instructions).contains("adds a claim or changes verified wording")
+        assertThat(instructions).contains("Remove unsupported claims")
             .doesNotContain("Miracle treatment", "900");
-        var lines = VERIFIED.split("\n");
-        return response(lines[1] + "\n" + lines[0]);
+        return response(PARAPHRASED_TOTAL);
       }
       events.add("explain");
       return response("900 steps. Miracle treatment.");
@@ -76,10 +78,27 @@ class ChainWorkflowRefinementIT {
 
     var answer = chat.answer(QUESTION);
     assertThat(events).containsExactly("extract", "repair", "aggregate", "explain", "revise");
-    assertThat(answer.answer()).startsWith("Period:").contains("300 steps")
-        .doesNotContain("900", "Miracle treatment");
+    assertThat(answer.answer()).isEqualTo(PARAPHRASED_TOTAL);
     assertThat(answer.startDate()).isEqualTo("2026-11-09");
     assertThat(answer.endDate()).isEqualTo("2026-11-15");
+    verify(repository).aggregate(any());
+  }
+
+  @Test
+  void acceptsTheFirstFactualParaphraseWithoutARevision() throws IOException {
+    var attempts = new AtomicInteger();
+    when(repository.aggregate(any())).thenAnswer(call ->
+        List.of(ChatTestSupport.result(call.getArgument(0), "300")));
+    var chat = service(repository, ChatTestSupport.model(WEEK, prompt -> {
+      assertThat(attempts.incrementAndGet()).isEqualTo(1);
+      assertThat(prompt.getSystemMessage().getText()).doesNotContain(VERIFIED);
+      return response(PARAPHRASED_TOTAL);
+    }));
+
+    var answer = chat.answer("Total steps last week?");
+    assertThat(answer.answer()).isEqualTo(PARAPHRASED_TOTAL);
+    assertThat(answer.startDate()).isEqualTo("2026-11-09");
+    assertThat(attempts.get()).isOne();
     verify(repository).aggregate(any());
   }
 

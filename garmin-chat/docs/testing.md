@@ -129,7 +129,7 @@ Surefire discovers isolated `*Test` classes with `mvn test`. Failsafe discovers
 | Suite | Classes | Boundary |
 | --- | --- | --- |
 | Unit | `ChatModelAvailabilityOllamaImplTest`, `PromptBudgetTest`, `RoutingSchemaTest`, `ChatRequestExecutorTest` | Model availability, budgets, routing schema and request execution in isolation |
-| Unit | `IntentValidatorTest`, `EvidenceValidatorTest`, `DailySummaryRepositoryPostgresImplTest`, `PostgresMetricAggregationTest` | Intent and scalar evidence validation plus repository bindings with stubbed dependencies |
+| Unit | `ExplanationEvaluatorTest`, `EvaluatorOptimizerTest`, `IntentValidatorTest`, `EvidenceValidatorTest`, `DailySummaryRepositoryPostgresImplTest`, `PostgresMetricAggregationTest` | Evaluation, timeout, intent and scalar evidence validation plus repository bindings with stubbed dependencies |
 | Offline integration | `ChatConfigurationIT`, `GarminChatControllerIT`, `GarminChatFlowIT`, `GarminChatServiceIT`, `ChatDiagnosticsIT`, `ProductionEvaluationContractIT`, `ChainWorkflowRefinementIT` | Spring configuration, MVC, fixed workflow, bounded revisions, cancellation, diagnostics and evaluation contracts with fake external boundaries |
 | PostgreSQL integration | `PostgresMetricAggregationIT` | Production aggregation SQL and reader behavior against explicitly configured PostgreSQL |
 
@@ -153,8 +153,11 @@ make chat-postgres-integration-test
 mvn -B -ntp -f garmin-chat/backend/pom.xml -Pchat-postgres verify
 ```
 
-`make chat-eval-component-test` still runs the production evaluation contract,
-HTTP flow, prompt budget and schema tests. `make chat-eval-sql-test` runs the
+`make chat-eval-component-test` runs the production evaluation contract,
+HTTP flow, prompt budget, schema, deterministic evaluator and refinement
+tests. The synthetic evaluator replay reports the acceptance boundary in
+[ADR 0004](../../docs/decisions/0004-chat-chain-workflow.md#verification-and-evolution).
+It does not establish real-model accuracy or response latency. `make chat-eval-sql-test` runs the
 same PostgreSQL checks as `make chat-postgres-integration-test`.
 
 These tests perform SELECTs only. Synthetic rows replace just the staging

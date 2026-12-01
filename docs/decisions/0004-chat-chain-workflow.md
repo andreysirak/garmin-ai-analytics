@@ -1,72 +1,97 @@
 # ADR 0004. Use a fixed analytical chain with bounded refinement
 
-**Status** Proposed in the local architecture revision of [PR #92](https://github.com/andreysirak/garmin-ai-analytics/pull/92). Supersedes [ADR 0003](0003-chat-analytics-dispatch.md).
+**Status** Proposed in [PR #92](https://github.com/andreysirak/garmin-ai-analytics/pull/92) under [Issue #93](https://github.com/andreysirak/garmin-ai-analytics/issues/93). Supersedes [ADR 0003](0003-chat-analytics-dispatch.md).
 
 ## Decision
 
-Use [Chain Workflow and Evaluator–Optimizer](https://github.com/spring-projects/spring-ai-examples/tree/main/agentic-patterns).
-The Java chain has a fixed order. `IntentExtractor` asks the model for
-structured intent. `IntentValidator` checks the response shape, approved
-metric/calculation pairs and inclusive dates. `MetricAggregationService`
-executes the validated scalar query once, and `EvidenceValidator` checks the
-result. `EvidenceExplainer` generates a candidate and `EvaluatorOptimizer`
-checks it before `ChatCompletion` builds the response. See the
-[sequence diagram](../architecture.md#garmin-chat-workflow).
+`GarminChatServiceImpl` is the sole application orchestrator and implements
+the existing `GarminChatService` interface used by the controller. Chain
+Workflow names the fixed sequence, so a separate `ChainWorkflow` service
+would duplicate that responsibility. The service extracts intent, validates it,
+runs scalar aggregation, verifies the evidence, generates and evaluates an
+explanation, and completes the response. The validation gates can end a
+request early. They cannot select a different analytical workflow or change
+the order of the subsequent steps. The model cannot specify steps, SQL,
+a profile, a Java class, or a tool. The current operation is called directly.
+See the [workflow diagram](../architecture.md#garmin-chat-workflow) and the
+[Spring AI examples](https://github.com/spring-projects/spring-ai-examples/tree/main/agentic-patterns).
 
-The application has a single data operation. `ChainWorkflow` invokes its
-service directly, so the request marker, handler interface and dispatcher
-serve no runtime selection role. The existing wire schema still distinguishes
-analysis, clarification and unsupported intent. The last two are terminal
-outcomes. The model cannot specify steps, SQL, a profile, a Java class or a tool.
+## Intent and evidence
 
-## Evaluation and stopping conditions
+`IntentExtractor` calls Spring AI structured output. `IntentValidator`
+checks the response shape, metric/calculation combinations and inclusive date
+range. Clarification and unsupported intent produce server-authored responses
+before SQL. Malformed output and invalid selections produce controlled failures.
 
-- **PASS** accepts a validated intent or an explanation containing all verified
-  statements exactly once.
-- **NEEDS_IMPROVEMENT** allows one revision with fixed feedback. Intent repair
-  applies only to an otherwise valid explicit range missing one date when the
-  other date is valid. Java revalidates the response, requires any repaired
-  analysis to retain the metrics, calculation, period type and known endpoint,
-  and checks that both ISO dates appear in the original question. A revised
-  clarification or unsupported outcome ends the request without SQL.
-- **FAIL** is terminal. Malformed output, invalid or unsupported calculations,
-  and invalid complete ranges cannot enter the intent repair path. A failed
-  explanation revision returns the verified facts in deterministic order.
-  Unexpected tool calls return the existing controlled failure response and
-  never trigger execution or revision.
+`IntentRefinement` permits one repair only for a missing endpoint in an
+otherwise valid explicit date selection. Java revalidates the revised response.
+A revised analysis must preserve the metric list, calculation, period type and
+supplied date. Both ISO dates must appear in the original question.
+`MetricAggregationService` calls fixed, read-only SQL. `EvidenceValidator`
+checks the returned measurements, dates, units and coverage before the model
+sees them. No-data evidence ends the request with the selected dates.
 
-The runtime explanation prompt supplies sentences built from verified evidence.
-Ollama can order them to emphasize the requested metric. The evaluator
-requires the same set of complete lines, so changing a value, unit, date,
-coverage count or adding another claim causes rejection. No LLM judge is
-needed. If a revision exceeds the context budget, Java returns the verified
-facts. If the initial explanation prompt exceeds the budget, the existing
-context-limit guidance is returned. No-data cases skip explanation entirely.
-Clarification uses server-authored wording scoped to the validated target.
+## Explanation evaluation
+
+`EvidenceExplainer` generates prose from the verified evidence. The
+`ExplanationEvaluator` parses supported factual phrasings for readings,
+aggregations, units, dates and coverage. For example, “You averaged 8,200
+steps per day last week, with data available for all seven days” passes
+when those claims match. It compares numbers as decimals, resolves relative
+phrases with the same calendar rules as intent validation, and checks coverage
+against the associated metric. Incomplete totals must be labeled partial.
+Additional clauses and unsupported claims fail validation.
+
+The grammar is intentionally limited to supported English phrasings. A valid
+paraphrase outside the grammar can still be rejected. Rejection of an unknown
+clause preserves the safety boundary. The checker can establish consistency
+with the verified evidence for the accepted intent. It cannot establish that
+the model interpreted every natural-language question correctly.
+
+- **PASS** accepts the explanation if all clauses are verified and every metric
+  has a value or explicit no-reading statement, coverage, and a verified period.
+- **NEEDS_IMPROVEMENT** provides actionable feedback for a missing or rejected
+  fact. `EvaluatorOptimizer` allows one revision and evaluates it with the same
+  rules. If the revision still needs improvement or cannot fit the prompt
+  budget, the service returns a deterministic summary from the evidence.
+- **FAIL** stops refinement for an unexpected tool call and returns the existing
+  controlled failure. If the initial prompt cannot fit the evidence, the
+  existing context-limit guidance applies.
+
+A separate structured Spring AI judge could help rank clarity or suggest more
+specific revision feedback. Its `PASS` could not authorize prose whose facts
+Java cannot verify. It would also add a model call and inherit the model's
+grounding limits. This revision keeps verification deterministic pending
+measured live benefit for a judge. The action feedback contains no raw
+candidate text or private evidence.
 
 ## Execution and errors
 
-`ChatRequestExecutor` creates a `ChatExecutionContext` per request and
-propagates the correlation ID into one virtual worker. The context holds
-only deadline, cancellation and model-turn accounting. All turns share the
-same deadline, with at most four calls across intent extraction, intent
-repair, explanation and explanation revision. Expiry or caller interruption
-cancels the worker. SQL and HTTP retain their own transport timeouts.
-Model availability, database and evidence failures continue through the
-existing HTTP exception mapping. Untrusted parse details remain internal.
+`ChatRequestExecutor` owns the request scope, propagates the correlation ID
+and runs the service's sequential work on one virtual thread. The sole
+workflow callback hands the work to that executor so it can cancel the worker
+on expiry or interruption. `ChatExecutionContext` carries deadline,
+cancellation and model-call accounting. The maximum remains four model turns
+across intent extraction and repair, and explanation generation and revision.
+Evaluation checks the same deadline before and after verification. Database,
+model and timeout failures retain their causes and follow the centralized HTTP
+mapping. Standalone evaluation fixtures and base prompt contracts stay
+independent of runtime verification.
 
 ## Verification and evolution
 
-Keep the standalone evaluation runner and frozen v1 scenarios independent.
-The original routing schema, intent prompt and base explanation templates
-remain available for comparison. Runtime feedback and the verified-sentence
-constraint are versioned in the backend prompt factory. Synthetic tests show
-that the runtime withheld wrong values, dates, units, coverage and unsupported
-claims. Live quality and retry rates require a real-model run.
+Offline replay used six frozen explanation cases and three candidates per case
+(canonical answer, factual paraphrase, and deliberately corrupted paraphrase).
+The old sentence check classified 12/18 correctly, rejecting six valid
+paraphrases and six corrupt answers. This evaluator classified 18/18 correctly,
+accepting all 12 valid candidates and rejecting all six corrupt ones. With
+identical unsuccessful revisions replayed, those rejection counts imply
+12/18 versus 6/18 deterministic fallbacks. A local warmed Java 25 loop
+over three representative candidates measured approximately 0.23 µs per
+candidate for sentence matching and 5.73 µs for factual parsing. That timing
+covers only the in-process check. Live acceptance, fallback frequency and
+end-to-end latency remain unverified.
 
-Future analytics can add explicit stages after their semantics and evidence
-contracts are known. The current model can still misinterpret a natural-language
-question as a different but valid scalar intent. The evaluator verifies facts
-for the accepted intent. Explanation and clarification text are currently
-English and constrained by server-authored wording. A request with retries may
-run longer within the unchanged overall timeout.
+Additional analytics should add explicit stages when their semantics are known.
+Broader language coverage and optional judge feedback require separate tests
+and a comparable real-model run.

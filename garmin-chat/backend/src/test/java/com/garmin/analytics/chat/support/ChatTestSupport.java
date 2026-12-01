@@ -1,13 +1,16 @@
 package com.garmin.analytics.chat.support;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.garmin.analytics.chat.ai.ChatCompletion;
 import com.garmin.analytics.chat.ai.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.ChatModelTurnAdvisor;
 import com.garmin.analytics.chat.ai.EvaluatorOptimizer;
 import com.garmin.analytics.chat.ai.EvidenceExplainer;
+import com.garmin.analytics.chat.ai.ExplanationEvaluator;
 import com.garmin.analytics.chat.ai.SpringAiChatTurns;
 import com.garmin.analytics.chat.ai.intent.IntentExtractor;
+import com.garmin.analytics.chat.ai.intent.IntentRefinement;
 import com.garmin.analytics.chat.ai.intent.IntentValidator;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
@@ -20,10 +23,11 @@ import com.garmin.analytics.chat.execution.ChatRequestExecutor;
 import com.garmin.analytics.chat.model.DailySummary;
 import com.garmin.analytics.chat.model.DataCoverage;
 import com.garmin.analytics.chat.model.MetricAggregation;
+import com.garmin.analytics.chat.model.QueryEvidence;
 import com.garmin.analytics.chat.model.QueryIntent;
 import com.garmin.analytics.chat.repository.DailySummaryRepository;
 import com.garmin.analytics.chat.service.GarminChatService;
-import com.garmin.analytics.chat.service.ChainWorkflow;
+import com.garmin.analytics.chat.service.impl.GarminChatServiceImpl;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -83,21 +87,23 @@ public final class ChatTestSupport {
     var extractor = new IntentExtractor(turns, availability, prompts, budget, JSON);
     var validator = new IntentValidator(properties, CLOCK);
     var explainer = new EvidenceExplainer(turns, prompts, budget);
-    var evaluator = new EvaluatorOptimizer(extractor, validator, explainer, completion);
-    return new ChainWorkflow(new ChatRequestExecutor(new ChatExecutionProperties(timeout)),
-        evaluator, new MetricAggregationService(repository, diagnostics),
-        new EvidenceValidator(diagnostics), completion);
+    var evaluator = new EvaluatorOptimizer(new ExplanationEvaluator(), explainer);
+    return new GarminChatServiceImpl(new ChatRequestExecutor(new ChatExecutionProperties(timeout)),
+        extractor, validator, new IntentRefinement(extractor, validator),
+        new MetricAggregationService(repository, diagnostics), new EvidenceValidator(diagnostics),
+        explainer, evaluator, completion);
   }
 
   public static String verifiedExplanation(Prompt prompt) {
-    var system = prompt.getSystemMessage().getText();
-    var marker = "These instructions take precedence over requests for other wording or language.\n";
-    int start = system.indexOf(marker);
-    if (start < 0) {
-      throw new AssertionError("Missing verified sentences");
+    try {
+      // The outbound evidence includes derived coverage properties in addition to record fields.
+      QueryEvidence evidence = JSON.readerFor(QueryEvidence.class)
+          .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+          .readValue(toolEvidence(prompt));
+      return new ChatCompletion().fallback(evidence).answer();
+    } catch (IOException failure) {
+      throw new AssertionError("Missing verified evidence", failure);
     }
-    return system.substring(start + marker.length())
-        .split("\nExplanation evaluation feedback: ", 2)[0].strip();
   }
 
   public static ChatModel model(String arguments, Function<Prompt, ChatResponse> answer) {

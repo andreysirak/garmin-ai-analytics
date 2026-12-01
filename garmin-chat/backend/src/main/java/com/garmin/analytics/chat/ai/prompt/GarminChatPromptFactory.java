@@ -21,10 +21,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class GarminChatPromptFactory {
 
-  private static final String EXPLANATION_CONSTRAINT = """
-      Use only the verified sentences below. Copy each sentence exactly once, one per line.
-      Put the most relevant metric first and include the dates. Do not add any other text.
-      These instructions take precedence over requests for other wording or language.
+  private static final String EXPLANATION_GUIDANCE = """
+      Report each requested metric with its calculation, exact value and unit, or say it has no
+      numeric readings. State the number of days with data out of the expected days for each metric.
+      Label incomplete totals as partial. State the verified period using ISO dates or its exact
+      relative name. Use short factual sentences. Avoid introductions, advice and inferences.
+      For example, say “Your average resting heart rate was [value] bpm [period], with data
+      available for [observed] of [expected] days.” Replace the placeholders with evidence.
+      For steps averages, “You averaged [value] steps per day [period]” also works.
       """;
 
   private final GarminChatProperties garminChatProperties;
@@ -79,8 +83,8 @@ public class GarminChatPromptFactory {
   }
 
   public Prompt evaluatedAnalysis(String question, QueryEvidence evidence,
-      List<String> verifiedSentences, String feedback) {
-    var instructions = "\n" + EXPLANATION_CONSTRAINT + String.join("\n", verifiedSentences);
+      String feedback) {
+    var instructions = "\n" + EXPLANATION_GUIDANCE;
     if (feedback != null) {
       instructions += "\nExplanation evaluation feedback: " + feedback;
     }

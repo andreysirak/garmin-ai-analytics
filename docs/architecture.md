@@ -28,11 +28,11 @@ flowchart TD
     F -->|Tool call| X
 ```
 
-`ChainWorkflow` runs each stage under one request deadline. Java validates
-the intent and calls the scalar aggregation service directly. PostgreSQL
-returns values for the configured profile. The model sees verified evidence and
-server-authored sentences, and Java checks every final statement. Infrastructure
-errors and expiry can end the chain at any stage.
+`GarminChatServiceImpl` owns the Chain Workflow. Java validates the intent
+and calls scalar aggregation directly. PostgreSQL returns values for the
+configured profile. The model proposes a natural-language explanation and the
+evaluator verifies its claims against the evidence before returning it.
+Timeouts and infrastructure errors can end the chain at any stage.
 
 See the [Garmin Chat analytics reference](../garmin-chat/docs/analytics-reference.md)
 and [Chain Workflow ADR](decisions/0004-chat-chain-workflow.md).

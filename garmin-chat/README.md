@@ -31,9 +31,9 @@ sleep-quality score.
    before the database. An eligible incomplete date range can be repaired once.
 3. The fixed chain runs parameterized, read-only SQL for the server-configured
    profile and verifies the returned values, units, dates and coverage.
-4. The model orders verified facts for the explanation. Java checks the
-   candidate, allows one revision if appropriate, and renders the verified
-   facts itself if the revision fails. No-data responses skip explanation.
+4. The model generates an explanation from verified facts. Java checks the
+   claims, allows one revision if appropriate, and renders the facts itself
+   if the revision fails. No-data responses skip explanation.
 
 See the [workflow diagram](../docs/architecture.md#garmin-chat-workflow)
 and [analytics reference](docs/analytics-reference.md) for the validation and

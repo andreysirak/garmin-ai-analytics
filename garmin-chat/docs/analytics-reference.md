@@ -86,7 +86,7 @@ Numeric plausibility or medical interpretation is outside this query's scope.
 
 ## Analytics execution, evidence and context budget
 
-`ChainWorkflow` coordinates a fixed sequence. `IntentExtractor` uses
+`GarminChatServiceImpl` runs a fixed Chain Workflow. `IntentExtractor` uses
 Spring AI and Ollama's native structured-output schema. `IntentValidator`
 checks the response shape, metric/calculation compatibility and dates.
 Clarification uses server-authored wording for the validated target.
@@ -136,14 +136,20 @@ The payload below uses synthetic values.
 }
 ```
 
-The explanation prompt contains the original question, complete verified
-evidence JSON, and lines derived from that evidence. Each line reports the
-exact calculation and unit, dates or coverage, including missing readings and
-valid zeros. The model can order the supplied lines. Java accepts only the
-same lines exactly once. If they change, repeat or omit a fact, Java supplies
-bounded feedback and tries once more. A second rejection yields the verified
-lines in their original order. A request with no numeric readings returns the
-existing no-data message and selected dates without an explanation turn.
+The explanation prompt contains the original question and the complete
+verified evidence JSON. The evaluator accepts supported factual paraphrases.
+It parses readings and calculation names, checks units and decimal values,
+resolves the period against the same request reference date, and verifies
+coverage for each metric. It also checks any stated missing or invalid data
+counts. An incomplete total must be labeled partial. A candidate with an
+extra claim or an omitted fact receives feedback and at most one revision.
+If verification still fails, the application returns a deterministic
+summary. Tool calls end the request with the existing controlled response.
+The checker accepts a limited set of English phrasings. It may reject valid
+wording outside those forms.
+
+A request with no numeric readings returns the existing no-data message
+and selected dates without an explanation turn.
 
 Before each inference turn, `PromptBudget` estimates one token per UTF-8 byte
 of the messages and the routing schema when present.
@@ -165,10 +171,10 @@ The backend uses packages under `com.garmin.analytics.chat`.
 | Package | Responsibility |
 | --- | --- |
 | `controller` | HTTP validation and error responses |
-| `service` | Chat use-case entry point |
+| `service.impl` | Fixed application workflow in `GarminChatServiceImpl` |
 | `execution` | Request correlation, deadline and cancellation |
-| `ai` | Model transport, per-turn advisor, bounded evaluation and evidence explanation |
-| `ai.intent` | Structured intent extraction, domain validation and period resolution |
+| `ai` | Model transport, explanation generation, deterministic evaluation and bounded revision |
+| `ai.intent` | Structured intent extraction, validation and missing-date repair |
 | `ai.prompt` | Prompt assembly from resources and context budgeting |
 | `analytics.garmin` | Scalar execution and evidence verification |
 | `repository` | Fixed SQL, bound parameters and result mapping |

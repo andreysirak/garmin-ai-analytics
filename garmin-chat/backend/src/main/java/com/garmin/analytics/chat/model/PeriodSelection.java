@@ -1,6 +1,12 @@
 package com.garmin.analytics.chat.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.DateTimeException;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.temporal.TemporalAdjusters;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 /** Unresolved period supplied by the model. Explicit dates are inclusive ISO calendar dates. */
 public record PeriodSelection(
@@ -9,11 +15,70 @@ public record PeriodSelection(
     String endDate,
     Integer days) {
 
+  private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+
   /** Omitted fields have neutral values; semantic validation still rejects conflicting values. */
   public PeriodSelection {
     startDate = startDate == null ? "" : startDate;
     endDate = endDate == null ? "" : endDate;
     days = days == null ? 0 : days;
+  }
+
+  public Optional<DateRange> resolve(LocalDate today) {
+    if (type == null) {
+      return Optional.empty();
+    }
+    try {
+      var range = selectedRange(today);
+      if (range == null || range.startDate().getYear() < 1
+          || range.endDate().isBefore(range.startDate()) || range.endDate().isAfter(today)) {
+        return Optional.empty();
+      }
+      return Optional.of(range);
+    } catch (DateTimeException | ArithmeticException invalidSelection) {
+      // Model-generated dates are untrusted. Never query with malformed/ambiguous values.
+      return Optional.empty();
+    }
+  }
+
+  private DateRange selectedRange(LocalDate today) {
+    return switch (type) {
+      case EXPLICIT -> explicitRange();
+      case LAST_N_DAYS -> rollingRange(today);
+      case LAST_WEEK -> {
+        var monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        yield relativeRange(monday.minusWeeks(1), monday.minusDays(1));
+      }
+      case THIS_WEEK -> relativeRange(
+          today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)), today);
+      case LAST_MONTH -> relativeRange(
+          today.withDayOfMonth(1).minusMonths(1), today.withDayOfMonth(1).minusDays(1));
+      case THIS_MONTH -> relativeRange(today.withDayOfMonth(1), today);
+      case YESTERDAY -> relativeRange(today.minusDays(1), today.minusDays(1));
+      case TODAY -> relativeRange(today, today);
+    };
+  }
+
+  private DateRange explicitRange() {
+    if (days != 0 || !ISO_DATE.matcher(startDate).matches()
+        || !ISO_DATE.matcher(endDate).matches()) {
+      return null;
+    }
+    return new DateRange(LocalDate.parse(startDate),
+        LocalDate.parse(endDate));
+  }
+
+  private DateRange rollingRange(LocalDate today) {
+    if (days <= 0 || !startDate.isEmpty() || !endDate.isEmpty()) {
+      return null;
+    }
+    return new DateRange(today.minusDays(days), today.minusDays(1));
+  }
+
+  private DateRange relativeRange(LocalDate start, LocalDate end) {
+    return startDate.isEmpty() && endDate.isEmpty()
+        && days == 0
+        ? new DateRange(start, end) : null;
   }
 
   public enum Type {
