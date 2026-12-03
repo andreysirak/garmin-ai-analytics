@@ -61,7 +61,7 @@ public record EvaluationSuite(String version, String rubricVersion, JsonNode pro
                 throw new IllegalArgumentException("Unknown case split");
             }
             switch (Json.text(scenario, "stage")) {
-                case "routing" -> Json.text(scenario.required("expected"), "route");
+                case "intent" -> Json.text(scenario.required("expected"), "outcome");
                 case "explanation" -> {
                     EvidenceOracle.evidence(scenario, protocol);
                     var checks = scenario.required("review_checks");

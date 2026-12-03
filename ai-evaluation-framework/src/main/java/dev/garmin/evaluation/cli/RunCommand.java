@@ -7,7 +7,7 @@ import dev.garmin.evaluation.core.TrialRunner;
 import dev.garmin.evaluation.dataset.EvaluationSuite;
 import dev.garmin.evaluation.dataset.PromptFixtures;
 import dev.garmin.evaluation.evaluator.ResponseEvaluator;
-import dev.garmin.evaluation.evaluator.RoutingEvaluator;
+import dev.garmin.evaluation.evaluator.IntentOutcomeEvaluator;
 import dev.garmin.evaluation.model.ModelProvider;
 import dev.garmin.evaluation.model.OllamaProvider;
 import dev.garmin.evaluation.report.Capture;
@@ -62,7 +62,7 @@ final class RunCommand {
 
     private RunSelection selectScenarios(EvaluationSuite suite) {
         var settings = readRunSettings();
-        String scenarioStage = settings.mode() == RunMode.APPLICATION ? "routing" : settings.stage();
+        String scenarioStage = settings.mode() == RunMode.APPLICATION ? "intent" : settings.stage();
         return new RunSelection(suite, settings, suite.select(settings.split(), scenarioStage));
     }
 
@@ -72,7 +72,7 @@ final class RunCommand {
             requireSyntheticDeployment();
         }
         String split = options.choice("split", "regression", "regression", "holdout", "all");
-        String stage = options.choice("stage", "all", "routing", "explanation", "all");
+        String stage = options.choice("stage", "all", "intent", "explanation", "all");
         int repetitions = options.integer("repetitions", 3, 1, 20);
         var timeout = options.decimal("timeout", "120", BigDecimal.ZERO, new BigDecimal("600"));
         if (timeout.signum() == 0) {
@@ -178,13 +178,13 @@ final class RunCommand {
     private static List<PreparedTrial> prepareModelTrials(RunSelection selection, ModelProvider provider,
                                                          PromptFixtures prompts, JsonNode modelSettings) {
         var protocol = selection.suite().protocol();
-        var routing = new RoutingEvaluator(protocol);
+        var intent = new IntentOutcomeEvaluator(protocol);
         var trials = new ArrayList<PreparedTrial>();
         for (var scenario : selection.scenarios()) {
             var prompt = prompts.forCase(scenario, protocol);
             var request = provider.request(prompt, modelSettings);
             TrialRunner.Grader grader = response ->
-                    ResponseEvaluator.model(scenario, protocol, routing, provider.decode(response));
+                    ResponseEvaluator.model(scenario, protocol, intent, provider.decode(response));
             trials.add(new PreparedTrial(scenario, Json.text(scenario, "stage"), request, grader));
         }
         return trials;

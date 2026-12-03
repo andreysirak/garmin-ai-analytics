@@ -16,7 +16,7 @@ public record PromptFixtures(JsonNode document) {
 
     public Prompt forCase(JsonNode scenario, JsonNode protocol) {
         var user = new Message("user", Json.text(scenario, "question"));
-        if (scenario.required("stage").asText().equals("routing")) {
+        if (scenario.required("stage").asText().equals("intent")) {
             var system = Json.text(document, "routing_system")
                     .replace("${reference_date}", Json.text(protocol, "reference_date"))
                     .replace("${timezone}", Json.text(protocol, "timezone"))

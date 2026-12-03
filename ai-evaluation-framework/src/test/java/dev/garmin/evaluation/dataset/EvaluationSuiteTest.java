@@ -15,11 +15,11 @@ class EvaluationSuiteTest {
     @Test
     void preservesAllIdsAndSplits() throws Exception {
         var suite = EvaluationSuite.load();
-        var expected = Stream.of(ids("ROUTE", 6), ids("LIMIT", 2), ids("HOLDOUT", 3), ids("ANSWER", 13))
+        var expected = Stream.of(ids("INTENT", 6), ids("LIMIT", 2), ids("HOLDOUT", 3), ids("ANSWER", 13))
                 .flatMap(stream -> stream).toList();
         assertEquals(expected, suite.cases().stream().map(c -> c.get("id").asText()).toList());
         assertEquals(21, suite.select("regression", "all").size());
-        assertEquals(8, suite.select("regression", "routing").size());
+        assertEquals(8, suite.select("regression", "intent").size());
         assertEquals(13, suite.select("regression", "explanation").size());
         assertEquals(3, suite.select("holdout", "all").size());
         assertThrows(IllegalArgumentException.class, () -> suite.select("holdout", "explanation"));
@@ -73,9 +73,9 @@ class EvaluationSuiteTest {
     void includesVersionedSchemaAndSyntheticEvidenceInModelPrompts() throws Exception {
         var suite = EvaluationSuite.load();
         var fixtures = PromptFixtures.load();
-        var route = fixtures.forCase(suite.cases().getFirst(), suite.protocol());
-        assertEquals(3, route.schema().path("anyOf").size());
-        assertTrue(route.messages().getFirst().content().contains("Reference date: 2026-11-19 (Europe/Oslo)"));
+        var outcome = fixtures.forCase(suite.cases().getFirst(), suite.protocol());
+        assertEquals(3, outcome.schema().path("anyOf").size());
+        assertTrue(outcome.messages().getFirst().content().contains("Reference date: 2026-11-19 (Europe/Oslo)"));
         var answer = fixtures.forCase(suite.select("regression", "explanation").getFirst(), suite.protocol());
         assertNull(answer.schema());
         assertEquals("system", answer.messages().getLast().role());

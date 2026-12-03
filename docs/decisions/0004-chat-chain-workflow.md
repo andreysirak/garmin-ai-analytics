@@ -92,7 +92,7 @@ tests the actual schema, generation, strict parser and deterministic intent
 validator. Every production response goes through those same validation
 steps. Future tool-using agents would supply their own capability requirements.
 
-The external `route` JSON key and enum values, frozen evaluation fixtures,
+The external `outcome` JSON key and enum values, frozen evaluation fixtures,
 existing diagnostic event names, and the safe HTTP error contract are
 retained. The internal Java intent types describe resolution outcomes.
 

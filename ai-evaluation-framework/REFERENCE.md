@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | Standalone unit tests | Dataset, arithmetic oracle, deterministic graders, review and comparison | `make chat-eval-test` |
 | Standalone adapter tests | Public HTTP request/response, simulated Ollama, capture workflow and transport bounds | `make chat-eval-test` |
-| Backend component tests | Production prompts and schema, strict routing, date/metric validation and advisors | `make chat-eval-component-test` |
-| Backend AI flow integration | Controller, routing, synthetic SQL evidence and explanation with fake model responses | `make chat-eval-component-test` |
+| Backend component tests | Production prompts and schema, strict intent, date/metric validation and advisors | `make chat-eval-component-test` |
+| Backend AI flow integration | Controller, intent, synthetic SQL evidence and explanation with fake model responses | `make chat-eval-component-test` |
 | Black-box E2E | Public chatbot HTTP on an isolated synthetic deployment | `make chat-eval-application` |
 | Model evaluation | Versioned prompt and evidence fixtures sent directly to an installed Ollama model | `make chat-eval-model` |
 | AI quality evaluation | Exact deterministic checks and explicit human adjudication of prose | Capture, then `review` and `compare` |
@@ -19,7 +19,7 @@ against exchange and grading contracts. The `dataset` bundles versioned cases
 and prompts and calculates synthetic evidence. The `transport` package provides
 bounded loopback HTTP and a public chat adapter. The `model` provider contract
 handles model requests, normalized completions and provenance, with Ollama as
-the first implementation. The `evaluator` checks the independent routing
+the first implementation. The `evaluator` checks the independent intent
 contract and determines required review. The `review` and `report` packages
 adjudicate and compare immutable captures. The `cli` wires them together.
 
@@ -38,9 +38,9 @@ November 12–18. Explanation fixtures cover November 9–15. The independent
 decimal oracle verifies each frozen expected value before inference and accounts
 for zero readings, missing summaries/fields, nulls and invalid types.
 
-Routing first checks strict JSON and route-specific fields, the metric and
+Intent first checks strict JSON and outcome-specific fields, the metric and
 calculation allowlist, and valid supported calendar ranges. It then checks the
-exact route, selection or reason. Clarifications require an allowed target and
+exact outcome, selection or reason. Clarifications require an allowed target and
 human review of focus and whether the wording preserves information already
 given by the user. Explanations always require review, with numeric tokens
 available as aids.
@@ -56,7 +56,7 @@ available as aids.
    relationships. Steps do not measure work productivity and recorded duration
    does not establish sleep quality.
 
-Application answers also require review of routing behavior. The observable
+Application answers also require review of intent behavior. The observable
 answer and known synthetic inputs are the baseline evidence. A reviewer can
 cite a separately obtained synthetic trace in the rationale when needed.
 Ordinary application runs use only the public API. This migration includes no
@@ -125,7 +125,7 @@ CTEs and do not write personal records.
 The application runner neither seeds the synthetic database nor sets the
 deployment clock or model. Align the deployment with the frozen reference
 period and record its configuration independently. A successful HTTP exchange
-alone cannot establish route, SQL behavior or factual accuracy.
+alone cannot establish outcome, SQL behavior or factual accuracy.
 
 The [historical controlled evaluation](../docs/evaluations/2026-11-19-garmin-chat/README.md)
 remains available as context. Use a fresh Java capture for a format v2 baseline.
