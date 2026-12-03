@@ -4,6 +4,9 @@ import com.garmin.analytics.chat.ai.intent.AnalyticalIntent.UnsupportedReason;
 import com.garmin.analytics.chat.ai.intent.IntentOutput.ClarificationTarget;
 import com.garmin.analytics.chat.model.ChatAnswer;
 import com.garmin.analytics.chat.model.QueryEvidence;
+import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -12,6 +15,16 @@ import org.springframework.stereotype.Component;
 public class ChatCompletion {
 
   private static final Logger log = LoggerFactory.getLogger(ChatCompletion.class);
+  private final ChatDiagnostics diagnostics;
+
+  public ChatCompletion() {
+    this(null);
+  }
+
+  @Autowired
+  public ChatCompletion(ChatDiagnostics diagnostics) {
+    this.diagnostics = diagnostics;
+  }
 
   public ChatAnswer clarify(ClarificationTarget target) {
     String question = switch (target) {
@@ -71,7 +84,10 @@ public class ChatCompletion {
         + "a completed explanation.", evidence);
   }
 
-  private static ChatAnswer complete(String outcome, String text, QueryEvidence evidence) {
+  private ChatAnswer complete(String outcome, String text, QueryEvidence evidence) {
+    if (diagnostics != null) {
+      diagnostics.record("final_answer", Map.of("status", outcome, "answer", text));
+    }
     log.info("chat_completion status={} evidence_available={}", outcome, evidence != null);
     var range = evidence == null ? null : evidence.dateRange();
     return range == null ? new ChatAnswer(text, null, null)

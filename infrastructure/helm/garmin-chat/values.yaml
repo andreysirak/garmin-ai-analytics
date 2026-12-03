@@ -11,6 +11,9 @@ database:
 chat:
   # Local opt-in only: captures personal questions, evidence and model text in files.
   diagnosticsEnabled: false
+  # Local-only INFO logging of prompts, LLM responses and Garmin evidence to Pod stdout.
+  # WARNING: this includes personal health data. Enable only for private debugging.
+  payloadLoggingEnabled: false
   timezone: Europe/Oslo
   responseTokens: 1024
   maxQueryDays: 31

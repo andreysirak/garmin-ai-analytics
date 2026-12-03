@@ -213,3 +213,28 @@ kubectl --context kind-garmin-ai-analytics -n garmin-analytics logs deployment/g
 ```
 
 Normal INFO/WARN logging deliberately excludes the question, LLM text, feedback and Garmin readings. The existing opt-in sensitive diagnostics remain separate and disabled by default. Kubernetes container logs may disappear after Pod recreation or log rotation; this lightweight approach is intended for interactive local debugging.
+
+## Opt-in complete request payloads at INFO level (local only)
+
+For local investigation you can log the **actual data**, not just stage names,
+using the same SLF4J INFO console output and the existing `request_id` MDC.
+In your ignored `garmin-chat/values.local.yaml` set:
+
+```yaml
+chat:
+  payloadLoggingEnabled: true
+```
+
+Redeploy with `make chat-up` and follow the backend Pod with the `kubectl logs`
+command above. With the flag enabled, `chat_payload` INFO events include all
+Spring AI model messages and responses (including the original question,
+intent JSON, evaluator verdict/feedback and revisions), the SQL request,
+verified SQL evidence and final returned answer. Serialization produces
+single-line escaped JSON, so logs can be correlated by `request_id`.
+Normal stage/time/decision INFO logs remain active regardless of the flag.
+
+**Warning:** these INFO logs include personal health readings and user questions.
+Kubernetes makes stdout logs accessible to anyone authorized to read the Pod
+logs. Use this only in your private local cluster, never in shared deployments.
+Set the flag back to `false` and redeploy after debugging. This switch does
+not require DEBUG, a file appender, or a separate tracing service.

@@ -101,7 +101,7 @@ public final class ChatTestSupport {
     var configuration = new OllamaChatConfiguration();
     var chatClient = configuration.garminChatClient(ChatClient.builder(fixtureModel),
         new ChatModelTurnAdvisor(properties, diagnostics));
-    var completion = new ChatCompletion();
+    var completion = new ChatCompletion(diagnostics);
     var intentModelExecutor = configuration.intentModelExecutor(chatClient, properties, budget);
     var extractor = new IntentExtractor(intentModelExecutor, availability, prompts, JSON);
     var validator = new IntentValidator(properties, CLOCK);

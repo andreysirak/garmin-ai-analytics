@@ -31,6 +31,38 @@ import org.springframework.dao.DataAccessResourceFailureException;
 class ChatDiagnosticsIT {
 
   @Test
+  void optedInInfoPayloadLoggingIncludesQuestionEvidenceModelTextAndFinalAnswer()
+      throws Exception {
+    try (var payload = new Capture("com.garmin.analytics.chat.diagnostics.ChatDiagnostics",
+        Level.INFO)) {
+      var diagnostics = new com.garmin.analytics.chat.diagnostics.ChatDiagnostics(
+          ChatTestSupport.JSON, true);
+      diagnostics.record("model_request", java.util.Map.of("question", "private question\\nline"));
+      diagnostics.record("sql_evidence", java.util.Map.of("value", 123));
+      diagnostics.record("model_response", java.util.Map.of("answer", "private answer"));
+      new com.garmin.analytics.chat.ai.ChatCompletion(diagnostics).analysis(
+          "final answer", null);
+      assertThat(payload.text()).contains("chat_payload event=model_request",
+          "chat_payload event=sql_evidence", "chat_payload event=model_response",
+          "chat_payload event=final_answer", "private question\\\\nline",
+          "private answer", "final answer", "123");
+      assertThat(payload.events.list).allSatisfy(event ->
+          assertThat(event.getFormattedMessage()).doesNotContain("\n"));
+    }
+  }
+
+  @Test
+  void infoPayloadLoggingIsDisabledByDefault() {
+    try (var payload = new Capture("com.garmin.analytics.chat.diagnostics.ChatDiagnostics",
+        Level.INFO)) {
+      var diagnostics = new com.garmin.analytics.chat.diagnostics.ChatDiagnostics(
+          ChatTestSupport.JSON);
+      diagnostics.record("model_request", java.util.Map.of("question", "private question"));
+      assertThat(payload.text()).doesNotContain("private question", "chat_payload");
+    }
+  }
+
+  @Test
   void correlatesBothCallsAndSqlWithoutLoggingQuestionOrModelText() throws Exception {
     try (var normal = new Capture("com.garmin.analytics.chat", Level.INFO);
          var trace = new Capture("garmin.chat.diagnostics", Level.OFF)) {
