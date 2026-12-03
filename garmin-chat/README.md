@@ -205,3 +205,15 @@ Detailed sections have moved; earlier links remain available here.
 - [Offline verification](docs/testing.md#offline-verification)
 
 </details>
+
+
+### Optional qualitative answer evaluation
+
+Set `garmin.chat.quality-evaluation.enabled=true` to enable an additional LLM
+quality judgement after the deterministic explanation check. It is disabled by
+default pending full offline and live-model verification. The judge returns strict
+`PASS / NEEDS_IMPROVEMENT / FAIL` JSON and can request at most one wording
+revision. The deterministic Java verifier is applied to **each** candidate
+before any LLM quality verdict can authorize a response. Invalid evaluator
+output fails closed; it never turns into a passing answer. Additional model
+calls share the per-request deadline and count toward request diagnostics.
