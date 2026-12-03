@@ -6,6 +6,7 @@ import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer;
 import com.garmin.analytics.chat.ai.intent.AnalyticalIntent;
 import com.garmin.analytics.chat.ai.intent.IntentExtractor;
 import com.garmin.analytics.chat.ai.intent.IntentOutput;
+import com.garmin.analytics.chat.ai.intent.QueryIntent;
 import com.garmin.analytics.chat.ai.intent.IntentRefinement;
 import com.garmin.analytics.chat.ai.intent.IntentValidator.IncompletePeriod;
 import com.garmin.analytics.chat.ai.intent.IntentValidator;
@@ -150,23 +151,15 @@ public class GarminChatServiceImpl implements GarminChatService {
     return (System.nanoTime() - started) / 1_000_000;
   }
 
-  private ChatAnswer runChain(String question, ChatExecutionContext executionContext) {
-    var referenceDate = intentValidator.referenceDate();
-    long started = System.nanoTime();
-    IntentOutput extracted = null;
-    AnalyticalIntent intent = null;
+  private ChatAnswer runChain(String question, ChatExecutionContext context) {
+    final AnalyticalIntent intent;
     try {
-      extracted = intentExtractor.extract(question, referenceDate, executionContext);
-      intent = validateIntent(question, extracted, referenceDate, executionContext);
-      log.info("chat_route_selected route={}", intent.getClass().getSimpleName());
+      intent = resolveIntent(question, context);
     } catch (InvalidAnalyticsRequest rejected) {
       log.info("chat_stage stage=completion outcome=INTENT_REJECTED");
       return chatCompletion.failed(rejected.getMessage(), null);
-    } finally {
-      log.info("chat_routing route={} outcome={} elapsed_ms={}",
-          extracted == null ? "unknown" : extracted.outcome(), intent == null ? "FAIL" : "PASS",
-          (System.nanoTime() - started) / 1_000_000);
     }
+
     if (intent instanceof AnalyticalIntent.Clarify clarify) {
       log.info("chat_stage stage=completion outcome=CLARIFICATION");
       return chatCompletion.clarify(clarify.target());
@@ -175,13 +168,32 @@ public class GarminChatServiceImpl implements GarminChatService {
       log.info("chat_stage stage=completion outcome=UNSUPPORTED");
       return chatCompletion.unsupported(unsupported.reason());
     }
+    return analyze(question, ((AnalyticalIntent.Analyze) intent).query(), context);
+  }
 
-    var query = ((AnalyticalIntent.Analyze) intent).query();
-    executionContext.check();
+  private AnalyticalIntent resolveIntent(String question, ChatExecutionContext executionContext) {
+    var referenceDate = intentValidator.referenceDate();
+    long started = System.nanoTime();
+    IntentOutput extracted = null;
+    AnalyticalIntent intent = null;
+    try {
+      extracted = intentExtractor.extract(question, referenceDate, executionContext);
+      intent = validateIntent(question, extracted, referenceDate, executionContext);
+      log.info("chat_route_selected route={}", intent.getClass().getSimpleName());
+      return intent;
+    } finally {
+      log.info("chat_routing route={} outcome={} elapsed_ms={}",
+          extracted == null ? "unknown" : extracted.outcome(),
+          intent == null ? "FAIL" : "PASS", elapsedMillis(started));
+    }
+  }
+
+  private ChatAnswer analyze(String question, QueryIntent query, ChatExecutionContext context) {
+    context.check();
     long sqlStarted = System.nanoTime();
     var readings = metricAggregationService.aggregate(query);
     log.info("chat_stage stage=sql outcome=PASS elapsed_ms={}", elapsedMillis(sqlStarted));
-    executionContext.check();
+    context.check();
     long evidenceStarted = System.nanoTime();
     var evidence = evidenceValidator.verify(query, readings);
     log.info("chat_stage stage=evidence_validation outcome=PASS elapsed_ms={}",
@@ -192,7 +204,7 @@ public class GarminChatServiceImpl implements GarminChatService {
     }
 
     long generationStarted = System.nanoTime();
-    var candidate = evidenceExplainer.generate(question, evidence, null, executionContext);
+    var candidate = evidenceExplainer.generate(question, evidence, null, context);
     if (candidate.isEmpty()) {
       log.info("chat_stage stage=generation outcome=CONTEXT_LIMIT elapsed_ms={}",
           elapsedMillis(generationStarted));
@@ -202,7 +214,7 @@ public class GarminChatServiceImpl implements GarminChatService {
         elapsedMillis(generationStarted));
     long evaluationStarted = System.nanoTime();
     var reviewed = evaluatorOptimizer.evaluateAndRevise(
-        question, evidence, candidate.get(), executionContext);
+        question, evidence, candidate.get(), context);
     log.info("chat_stage stage=evaluation outcome={} elapsed_ms={}",
         reviewed.evaluation(), elapsedMillis(evaluationStarted));
     log.info("chat_stage stage=completion outcome={}",
