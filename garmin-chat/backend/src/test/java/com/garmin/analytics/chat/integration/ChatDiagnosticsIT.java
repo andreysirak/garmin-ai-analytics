@@ -53,8 +53,8 @@ class ChatDiagnosticsIT {
       assertThat(normal.events.list).allSatisfy(event ->
           assertThat(event.getMDCPropertyMap())
               .containsEntry("chatRequestId", requestIds.getFirst()));
-      assertThat(normal.text()).contains("model_started turn=1", "model_completed turn=2",
-          "sql_completed", "chat_completed model_calls=2",
+      assertThat(normal.text()).contains("model_started turn=1", "model_completed turn=3",
+          "sql_completed", "chat_completed model_calls=3",
           "chat_route_selected route=Analyze", "chat_completion status=analyzed",
           "elapsed_ms=", "prompt_sha256=",
           "prompt_tokens=null", "completion_tokens=null")
@@ -117,7 +117,7 @@ class ChatDiagnosticsIT {
           })
           .anySatisfy(event -> {
             assertThat(event.getMDCPropertyMap()).containsEntry("chatRequestId", analyzeId);
-            assertThat(event.getFormattedMessage()).startsWith("chat_completed model_calls=2 ");
+            assertThat(event.getFormattedMessage()).startsWith("chat_completed model_calls=3 ");
           });
     }
   }

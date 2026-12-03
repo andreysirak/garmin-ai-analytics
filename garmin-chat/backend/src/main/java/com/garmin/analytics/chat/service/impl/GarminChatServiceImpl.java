@@ -181,11 +181,10 @@ public class GarminChatServiceImpl implements GarminChatService {
       return chatCompletion.evidenceContextLimit(evidence);
     }
     var reviewed = evaluatorOptimizer.evaluateAndRevise(
-        question, evidence, referenceDate, candidate.get(), executionContext);
+        question, evidence, candidate.get(), executionContext);
     return switch (reviewed.evaluation()) {
       case PASS -> chatCompletion.analysis(reviewed.verifiedText(), evidence);
-      case NEEDS_IMPROVEMENT -> chatCompletion.fallback(evidence);
-      case FAIL -> chatCompletion.unexpectedToolCall(evidence);
+      case NEEDS_IMPROVEMENT, FAIL -> chatCompletion.fallback(evidence);
     };
   }
 

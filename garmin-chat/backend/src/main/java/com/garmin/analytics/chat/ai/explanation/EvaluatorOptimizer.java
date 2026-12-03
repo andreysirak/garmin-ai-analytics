@@ -1,88 +1,93 @@
 package com.garmin.analytics.chat.ai.explanation;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer.Candidate;
-import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Assessment;
-import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Evaluation;
+import com.garmin.analytics.chat.ai.model.ChatModelExecutor;
+import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.model.QueryEvidence;
-import java.time.LocalDate;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
-/** Evaluates an initial explanation and allows exactly one revision. */
+/** One bounded LLM evaluator-optimizer cycle, backed by verified structured evidence. */
 @Component
 public class EvaluatorOptimizer {
 
   private static final Logger log = LoggerFactory.getLogger(EvaluatorOptimizer.class);
+  private final ChatModelExecutor model;
+  private final GarminChatPromptFactory prompts;
+  private final ObjectMapper json;
+  private final EvidenceExplainer generator;
 
-  private final ExplanationEvaluator explanationEvaluator;
-  private final EvidenceExplainer evidenceExplainer;
-  private final ExplanationQualityEvaluator qualityEvaluator;
-  private final boolean qualityEnabled;
-
-  /** Existing test fixtures remain deterministic-only until explicitly opted in. */
-  public EvaluatorOptimizer(ExplanationEvaluator explanationEvaluator,
-      EvidenceExplainer evidenceExplainer) {
-    this(explanationEvaluator, evidenceExplainer, null, false);
-  }
-
-  @Autowired
-  public EvaluatorOptimizer(ExplanationEvaluator explanationEvaluator,
-      EvidenceExplainer evidenceExplainer, ExplanationQualityEvaluator qualityEvaluator,
-      @Value("${garmin.chat.quality-evaluation.enabled:false}") boolean qualityEnabled) {
-    this.explanationEvaluator = explanationEvaluator;
-    this.evidenceExplainer = evidenceExplainer;
-    this.qualityEvaluator = qualityEvaluator;
-    this.qualityEnabled = qualityEnabled;
+  public EvaluatorOptimizer(
+      @Qualifier("explanationModelExecutor") ChatModelExecutor model,
+      GarminChatPromptFactory prompts, ObjectMapper json, EvidenceExplainer generator) {
+    this.model = model;
+    this.prompts = prompts;
+    this.json = json;
+    this.generator = generator;
   }
 
   public ReviewedExplanation evaluateAndRevise(String question, QueryEvidence evidence,
-      LocalDate referenceDate, Candidate candidate, ChatExecutionContext executionContext) {
-    var assessment = assess(question, candidate, evidence, referenceDate, executionContext, 1);
-    if (assessment.evaluation() != Evaluation.NEEDS_IMPROVEMENT) {
-      return reviewed(candidate, assessment);
+      Candidate candidate, ChatExecutionContext context) {
+    var first = evaluate(question, evidence, candidate, context, 1);
+    if (first.verdict() != Verdict.NEEDS_IMPROVEMENT) {
+      return result(candidate, first.verdict());
     }
-    var revision = evidenceExplainer.generate(
-        question, evidence, assessment.feedback(), executionContext);
+    // Exactly one revision. Never allow the judge to change the verified evidence.
+    var revision = generator.generate(question, evidence, first.feedback(), context);
     if (revision.isEmpty()) {
-      return reviewed(candidate, assessment);
+      return result(candidate, Verdict.FAIL);
     }
     var revised = revision.get();
-    return reviewed(revised, assess(question, revised, evidence, referenceDate, executionContext, 2));
+    return result(revised, evaluate(question, evidence, revised, context, 2).verdict());
   }
 
-  private static ReviewedExplanation reviewed(Candidate candidate, Review assessment) {
-    return new ReviewedExplanation(assessment.evaluation(),
-        assessment.evaluation() == Evaluation.PASS ? candidate.text().strip() : null);
-  }
-
-  private Review assess(String question, Candidate candidate, QueryEvidence evidence,
-      LocalDate referenceDate, ChatExecutionContext context, int attempt) {
+  private Evaluation evaluate(String question, QueryEvidence evidence, Candidate candidate,
+      ChatExecutionContext context, int attempt) {
     context.check();
-    Assessment facts = explanationEvaluator.evaluate(candidate, evidence, referenceDate);
-    context.check();
-    // Never ask the LLM to approve facts that did not pass the deterministic gate.
-    if (facts.evaluation() != Evaluation.PASS || !qualityEnabled) {
-      log.info("chat_explanation_evaluation attempt={} outcome={} failure={}",
-          attempt, facts.evaluation(), facts.failure());
-      return new Review(facts.evaluation(), facts.feedback());
+    if (candidate.toolCall() || candidate.truncated() || candidate.text() == null
+        || candidate.text().isBlank()) {
+      return new Evaluation(Verdict.FAIL, "");
     }
-
-    var quality = qualityEvaluator.evaluate(question, candidate.text(), evidence, context);
-    var evaluation = switch (quality.evaluation()) {
-      case PASS -> Evaluation.PASS;
-      case NEEDS_IMPROVEMENT -> Evaluation.NEEDS_IMPROVEMENT;
-      case FAIL -> Evaluation.FAIL;
-    };
-    log.info("chat_explanation_evaluation attempt={} outcome={} phase=quality",
-        attempt, evaluation);
-    return new Review(evaluation, quality.feedback());
+    var prompt = prompts.explanationEvaluation(question, candidate.text(), evidence);
+    if (!model.fits(prompt)) {
+      return new Evaluation(Verdict.FAIL, "");
+    }
+    var response = model.call(prompt, context);
+    if (response.toolCall() || response.truncated() || response.text() == null) {
+      return new Evaluation(Verdict.FAIL, "");
+    }
+    try {
+      var root = json.readTree(response.text());
+      if (root == null || !root.isObject() || root.size() != 2
+          || !root.path("evaluation").isTextual() || !root.path("feedback").isTextual()) {
+        return new Evaluation(Verdict.FAIL, "");
+      }
+      var verdict = Verdict.valueOf(root.path("evaluation").asText());
+      var feedback = root.path("feedback").asText().strip();
+      if (feedback.length() > 500
+          || (verdict == Verdict.NEEDS_IMPROVEMENT && feedback.isBlank())) {
+        return new Evaluation(Verdict.FAIL, "");
+      }
+      log.info("chat_explanation_evaluation attempt={} outcome={}", attempt, verdict);
+      return new Evaluation(verdict, feedback);
+    } catch (Exception malformed) {
+      log.info("chat_explanation_evaluation attempt={} outcome=FAIL reason=invalid_json", attempt);
+      return new Evaluation(Verdict.FAIL, "");
+    }
   }
 
-  private record Review(Evaluation evaluation, String feedback) {}
+  private static ReviewedExplanation result(Candidate candidate, Verdict verdict) {
+    return new ReviewedExplanation(verdict,
+        verdict == Verdict.PASS ? candidate.text().strip() : null);
+  }
 
-  public record ReviewedExplanation(Evaluation evaluation, String verifiedText) {}
+  public enum Verdict { PASS, NEEDS_IMPROVEMENT, FAIL }
+
+  private record Evaluation(Verdict verdict, String feedback) {}
+
+  public record ReviewedExplanation(Verdict evaluation, String verifiedText) {}
 }

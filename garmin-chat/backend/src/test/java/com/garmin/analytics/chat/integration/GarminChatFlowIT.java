@@ -139,6 +139,15 @@ class GarminChatFlowIT {
       assertThat(data.at("/metrics/0/coverage/complete").asBoolean()).isFalse();
       assertThat(data.toString()).doesNotContain("profileId", "user_profile_id", "payload");
     }).andRespond(withSuccess(modelResponse(explanation), MediaType.APPLICATION_JSON));
+    server.expect(requestTo("http://ollama:11434/api/chat")).andExpect(request -> {
+      var body = json.readTree(((MockClientHttpRequest) request).getBodyAsString());
+      assertThat(body.at("/messages/0/content").asText())
+          .contains("evaluator in a bounded evaluator-optimizer workflow");
+      assertThat(body.at("/messages/1/content").asText())
+          .contains("Verified evidence JSON", explanation);
+      assertThat(body.at("/tools").size()).isZero();
+    }).andRespond(withSuccess(modelResponse(
+        "{\"evaluation\":\"PASS\",\"feedback\":\"\"}"), MediaType.APPLICATION_JSON));
 
     mvc().perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
             .content(json.writeValueAsString(Map.of("message", question))))

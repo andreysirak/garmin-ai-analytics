@@ -31,40 +31,39 @@ sleep-quality score.
    before the database. An eligible incomplete date range can be repaired once.
 3. The fixed chain runs parameterized, read-only SQL for the server-configured
    profile and verifies the returned values, units, dates and coverage.
-4. The model generates an explanation from verified facts. Java checks the
-   claims, allows one revision if appropriate, and renders the facts itself
-   if the revision fails. No-data responses skip explanation.
+4. The model generates an explanation from verified facts. The LLM evaluator
+   judges its grounding and clarity, and can request one revision. A rejected
+   response uses Java's deterministic evidence summary. No-data skips this stage.
 
 See the [workflow diagram](../docs/architecture.md#garmin-chat-workflow)
 and [analytics reference](docs/analytics-reference.md) for the validation and
 deadline rules. Live Ollama evaluations measure whether the model understands
 the question and how often it produces an acceptable first response.
 
-### Approved target: Chain Workflow and Evaluator-Optimizer
+### Chain Workflow and Evaluator-Optimizer
 
-The [approved target design](../docs/architecture.md#garmin-chat-workflow) keeps `GarminChatServiceImpl` as the facade/orchestrator, with explicit, typed service stages and a nested LLM Generator → Evaluator → Feedback → Revision workflow. The generator composes an answer; a separate factual gate must prevent unsupported claims. Read-only SQL stays fixed and parameterized rather than model-generated. **This design is a target; the current implementation has not yet completed the LLM evaluator refactoring.**
+`GarminChatServiceImpl` remains the single application orchestrator.
+`EvidenceValidator` validates structured SQL results; `EvidenceExplainer`
+generates the explanation; `EvaluatorOptimizer` invokes the LLM judge and
+performs at most one feedback-guided revision. The removed regex evaluator
+is no longer used. A judge PASS is a probabilistic review, **not** proof
+that free-form generated text is error-free.
 
 ```mermaid
 flowchart TD
-    A["GarminChatServiceImpl<br/>Facade / Orchestrator"] --> B["IntentExtractor<br/>LLM"]
-    B --> C["IntentValidator<br/>Java"]
-    C --> D["Trusted SQL construction<br/>Java"]
-    D --> E["SQL execution<br/>PostgreSQL"]
-    E --> F["EvidenceValidator<br/>Java"]
-    F --> G["EvaluatorOptimizer<br/>Nested workflow"]
-    G --> H["Generator LLM"]
-    H --> I["Factual verification"]
-    I -->|Verified| J["Evaluator LLM"]
-    I -->|Invalid; retry available| K["Feedback / one revision"]
-    J --> L{"Evaluation"}
-    L -->|PASS + grounded| M["Accepted response"]
-    L -->|NEEDS_IMPROVEMENT| K
-    K --> H
-    L -->|FAIL or exhausted| N["Deterministic fallback"]
-    I -->|Invalid; exhausted| N
-    M --> O["ChatCompletion"]
-    N --> O
+    A["GarminChatServiceImpl"] --> B["Intent extraction and Java validation"]
+    B --> C["Fixed PostgreSQL query"]
+    C --> D["EvidenceValidator: trusted data"]
+    D --> E["EvidenceExplainer: LLM generation"]
+    E --> F["EvaluatorOptimizer: LLM evaluation"]
+    F -->|PASS| G["Accepted explanation"]
+    F -->|NEEDS_IMPROVEMENT| H["One feedback-guided revision"]
+    H --> I["LLM re-evaluation"]
+    I -->|PASS| G
+    I -->|Not PASS| J["Deterministic fallback"]
+    F -->|FAIL| J
 ```
+
 
 The SQL builder and executor are logical responsibilities, not mandatory new wrapper classes. See the [analytics contracts](docs/analytics-reference.md) and [tracking issue #95](https://github.com/andreysirak/garmin-ai-analytics/issues/95).
 

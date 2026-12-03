@@ -70,7 +70,8 @@ class GarminChatServiceIT {
       assertThat(evidence.at("/metrics/0/value").asText()).isEqualTo(recorded);
       assertThat(evidence.at("/metrics/0/coverage/zeroDays").intValue()).isEqualTo(recorded.equals("0") ? 7 : 0);
       return response("Recorded zero. Misleading text date: 2099-01-01.");
-    }));
+    }), prompt -> response("{\"evaluation\":\"FAIL\","
+        + "\"feedback\":\"The answer contradicts the verified dates.\"}"));
     var answer = chat.answer("Synthetic question");
     assertThat(answer.answer()).contains(recorded + " " + metric.unit(), "7 of 7", "November 9, 2026")
         .doesNotContain("2099-01-01");
@@ -291,7 +292,7 @@ class GarminChatServiceIT {
     var chat = service(repository, ChatTestSupport.routed(WEEK,
         prompt -> ChatTestSupport.toolCalls(call)));
     var answer = chat.answer("Total steps last week?");
-    assertThat(answer.answer()).contains("did not return a completed explanation");
+    assertThat(answer.answer()).contains("The total for daily step count was 0 steps.");
     assertThat(answer.startDate()).isEqualTo("2026-11-09");
     verify(repository).aggregate(any());
   }

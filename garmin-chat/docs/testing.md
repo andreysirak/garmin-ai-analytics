@@ -132,7 +132,7 @@ Surefire discovers isolated `*Test` classes with `mvn test`. Failsafe discovers
 | Suite | Classes | Boundary |
 | --- | --- | --- |
 | Unit | `ChatModelAvailabilityOllamaImplTest`, `ChatModelExecutorTest`, `PromptBudgetTest`, `IntentOutputSchemaTest`, `GarminChatServiceExecutionTest` | Model availability, budgets, intent schema and request execution through the service interface |
-| Unit | `ExplanationEvaluatorTest`, `EvaluatorOptimizerTest`, `IntentValidatorTest`, `EvidenceValidatorTest`, `DailySummaryRepositoryPostgresImplTest`, `PostgresMetricAggregationTest` | Evaluation, timeout, intent and scalar evidence validation plus repository bindings with stubbed dependencies |
+| Unit | `EvaluatorOptimizerTest`, `IntentValidatorTest`, `EvidenceValidatorTest`, `DailySummaryRepositoryPostgresImplTest`, `PostgresMetricAggregationTest` | Evaluation, timeout, intent and scalar evidence validation plus repository bindings with stubbed dependencies |
 | Offline integration | `ChatConfigurationIT`, `GarminChatControllerIT`, `GarminChatFlowIT`, `GarminChatServiceIT`, `ChatDiagnosticsIT`, `ProductionEvaluationContractIT`, `ChainWorkflowRefinementIT` | Spring configuration, MVC, fixed workflow, bounded revisions, cancellation, diagnostics and evaluation contracts with fake external boundaries |
 | PostgreSQL integration | `PostgresMetricAggregationIT` | Production aggregation SQL and reader behavior against explicitly configured PostgreSQL |
 

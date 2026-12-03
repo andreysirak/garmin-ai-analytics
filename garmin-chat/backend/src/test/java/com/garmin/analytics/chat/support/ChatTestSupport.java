@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.garmin.analytics.chat.ai.ChatCompletion;
 import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer;
 import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer;
-import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator;
 import com.garmin.analytics.chat.ai.intent.IntentExtractor;
 import com.garmin.analytics.chat.ai.intent.IntentRefinement;
 import com.garmin.analytics.chat.ai.intent.IntentValidator;
@@ -73,14 +72,25 @@ public final class ChatTestSupport {
   }
 
   public static GarminChatService service(DailySummaryRepository repository, ChatModel model,
-      ChatModelAvailability availability, GarminChatProperties properties, Duration timeout)
-      throws IOException {
-    return service(repository, model, availability, properties, timeout, new ExplanationEvaluator());
+      java.util.function.Function<Prompt, ChatResponse> judge) throws IOException {
+    return service(repository, model, () -> ChatModelAvailability.Status.AVAILABLE,
+        PROPERTIES, Duration.ofSeconds(10), judge);
   }
 
   public static GarminChatService service(DailySummaryRepository repository, ChatModel model,
+      ChatModelAvailability availability, GarminChatProperties properties, Duration timeout)
+      throws IOException {
+    return service(repository, model, availability, properties, timeout,
+        prompt -> response("{\"evaluation\":\"PASS\",\"feedback\":\"\"}"));
+  }
+
+  /** Existing generation fixtures receive a passing synthetic verdict; targeted tests
+   *  override the judge to exercise revisions, rejection and fallback. */
+  public static GarminChatService service(DailySummaryRepository repository, ChatModel model,
       ChatModelAvailability availability, GarminChatProperties properties, Duration timeout,
-      ExplanationEvaluator explanationEvaluator) throws IOException {
+      java.util.function.Function<Prompt, ChatResponse> judge) throws IOException {
+    ChatModel fixtureModel = prompt -> isQualityRequest(prompt)
+        ? judge.apply(prompt) : model.call(prompt);
     var budget = new PromptBudget(properties);
     var prompts = new GarminChatPromptFactory(properties,
         new ClassPathResource("prompts/garmin-chat-system.txt"),
@@ -89,7 +99,7 @@ public final class ChatTestSupport {
         new ClassPathResource("prompts/garmin-answer-instructions.txt"));
     var diagnostics = new ChatDiagnostics(JSON);
     var configuration = new OllamaChatConfiguration();
-    var chatClient = configuration.garminChatClient(ChatClient.builder(model),
+    var chatClient = configuration.garminChatClient(ChatClient.builder(fixtureModel),
         new ChatModelTurnAdvisor(properties, diagnostics));
     var completion = new ChatCompletion();
     var intentModelExecutor = configuration.intentModelExecutor(chatClient, properties, budget);
@@ -98,7 +108,7 @@ public final class ChatTestSupport {
     var explanationModelExecutor =
         configuration.explanationModelExecutor(chatClient, properties, budget);
     var explainer = new EvidenceExplainer(explanationModelExecutor, prompts);
-    var evaluator = new EvaluatorOptimizer(explanationEvaluator, explainer);
+    var evaluator = new EvaluatorOptimizer(explanationModelExecutor, prompts, JSON, explainer);
     return new GarminChatServiceImpl(new ChatExecutionProperties(timeout),
         extractor, validator, new IntentRefinement(extractor, validator),
         new MetricAggregationService(repository, diagnostics), new EvidenceValidator(diagnostics),
@@ -151,6 +161,12 @@ public final class ChatTestSupport {
 
   public static ChatModel routed(String selection, ChatModel model) {
     return prompt -> isIntentRequest(prompt) ? response(analyze(selection)) : model.call(prompt);
+  }
+
+  public static boolean isQualityRequest(Prompt prompt) {
+    return prompt.getSystemMessage() != null
+        && prompt.getSystemMessage().getText()
+            .contains("You are the evaluator in a bounded evaluator-optimizer workflow.");
   }
 
   public static boolean isIntentRequest(Prompt prompt) {

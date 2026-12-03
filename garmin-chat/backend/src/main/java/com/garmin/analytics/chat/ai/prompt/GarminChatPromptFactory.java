@@ -72,13 +72,14 @@ public class GarminChatPromptFactory {
     return addSystemInstructions(analysis(question, evidence), instructions);
   }
 
-  /** Qualitative review; factual authorization remains entirely deterministic. */
+  /** LLM review of grounding and clarity against independently validated evidence. */
   public Prompt explanationEvaluation(String question, String answer, QueryEvidence evidence) {
     var system = """
-        You are reviewing Garmin explanation clarity and usefulness, NOT factual correctness.
-        Assess directness, clarity, concision and caution. A separate Java verifier checks
-        all metric values, periods, units and coverage. Do not propose new factual claims,
-        inferred health advice, or metrics absent from the evidence.
+        You are the evaluator in a bounded evaluator-optimizer workflow.
+        Judge whether the answer is correct AND clear using ONLY verified Garmin evidence.
+        Check every numerical value, metric name, calculation, unit, date, coverage
+        and exclusions against the evidence. Reject unsupported claims, inferred
+        medical advice and invented data. Prefer a concise, direct explanation.
         Return ONLY an object with exactly two string properties:
         {"evaluation":"PASS|NEEDS_IMPROVEMENT|FAIL","feedback":"..."}
         PASS means clear and useful. NEEDS_IMPROVEMENT means one wording revision is useful.

@@ -33,37 +33,28 @@ sees them. No-data evidence ends the request with the selected dates.
 
 ## Explanation evaluation
 
-`EvidenceExplainer` generates prose from the verified evidence. The
-`ExplanationEvaluator` parses supported factual phrasings for readings,
-aggregations, units, dates and coverage. For example, “You averaged 8,200
-steps per day last week, with data available for all seven days” passes
-when those claims match. It compares numbers as decimals, resolves relative
-phrases with the same calendar rules as intent validation, and checks coverage
-against the associated metric. Incomplete totals must be labeled partial.
-Additional clauses and unsupported claims fail validation.
+`EvidenceExplainer` generates plain-language answers from validated structured
+evidence. `EvaluatorOptimizer` calls the LLM again to judge grounding and
+clarity; the same optimizer permits at most one feedback-guided revision using
+`EvidenceExplainer`, then judges that revision once. No Java regex parser
+tries to interpret the generated English sentences.
 
-The grammar is intentionally limited to supported English phrasings. A valid
-paraphrase outside the grammar can still be rejected. Rejection of an unknown
-clause preserves the safety boundary. The checker can establish consistency
-with the verified evidence for the accepted intent. It cannot establish that
-the model interpreted every natural-language question correctly.
+The verdict contract is strict JSON with `PASS`, `NEEDS_IMPROVEMENT` or
+`FAIL` and actionable feedback. Malformed JSON, missing feedback for a
+revision, an unexpected tool call or incomplete output fails closed.
+Only PASS returns generated text. Other outcomes return the evidence-only
+deterministic fallback, except an oversized initial explanation prompt, which
+still returns the existing context-budget guidance.
 
-- **PASS** accepts the explanation if all clauses are verified and every metric
-  has a value or explicit no-reading statement, coverage, and a verified period.
-- **NEEDS_IMPROVEMENT** provides actionable feedback for a missing or rejected
-  fact. `EvaluatorOptimizer` allows one revision and evaluates it with the same
-  rules. If the revision still needs improvement or cannot fit the prompt
-  budget, the service returns a deterministic summary from the evidence.
-- **FAIL** stops refinement for an unexpected tool call and returns the existing
-  controlled failure. If the initial prompt cannot fit the evidence, the
-  existing context-limit guidance applies.
+Java validates SQL results, metric identity, aggregation, coverage, dates
+and units **before** any LLM explanation. This guarantees the evidence provided
+to the LLM is trustworthy, but cannot guarantee that the LLM's generated
+English is trustworthy. LLM-as-judge can miss hallucinations; strict factual
+guarantees require keeping the response itself deterministic or verifying
+structured claims. Do not treat PASS as a formal proof.
 
-A separate structured Spring AI judge could help rank clarity or suggest more
-specific revision feedback. Its `PASS` could not authorize prose whose facts
-Java cannot verify. It would also add a model call and inherit the model's
-grounding limits. This revision keeps verification deterministic pending
-measured live benefit for a judge. The action feedback contains no raw
-candidate text or private evidence.
+The new review turn increases model calls and latency; the shared deadline,
+cancellation and per-request accounting cover those additional calls.
 
 ## Model integration
 
@@ -110,8 +101,7 @@ retained. The internal Java intent types describe resolution outcomes.
 `GarminChatServiceImpl.answer` owns the request scope and propagates the correlation ID.
 It runs `runChain` on a virtual thread, waits up to the remaining deadline,
 and requests worker cancellation on expiry or caller interruption.
-`ChatExecutionContext` carries deadline, cancellation and model-call accounting. The maximum remains four model turns
-across intent extraction and repair, and explanation generation and revision.
+`ChatExecutionContext` carries deadline, cancellation and model-call accounting. The maximum is six model turns: up to two intent calls, two explanation generations and two explanation evaluations.
 Evaluation checks the same deadline before and after verification. Database,
 model and timeout failures retain their causes and follow the centralized HTTP
 mapping. Standalone evaluation fixtures and base prompt contracts stay
@@ -119,18 +109,8 @@ independent of runtime verification.
 
 ## Verification and evolution
 
-Offline replay used six frozen explanation cases and three candidates per case
-(canonical answer, factual paraphrase, and deliberately corrupted paraphrase).
-The old sentence check classified 12/18 correctly, rejecting six valid
-paraphrases and six corrupt answers. This evaluator classified 18/18 correctly,
-accepting all 12 valid candidates and rejecting all six corrupt ones. With
-identical unsuccessful revisions replayed, those rejection counts imply
-12/18 versus 6/18 deterministic fallbacks. A local warmed Java 25 loop
-over three representative candidates measured approximately 0.23 µs per
-candidate for sentence matching and 5.73 µs for factual parsing. That timing
-covers only the in-process check. Live acceptance, fallback frequency and
-end-to-end latency remain unverified.
-
-Additional analytics should add explicit stages when their semantics are known.
-Broader language coverage and optional judge feedback require separate tests
-and a comparable real-model run.
+The previous regex-paraphrase acceptance experiment is historical and does not
+measure the new LLM judge. The new design needs offline regression tests and
+live Ollama evaluation to quantify hallucinations, fallback frequency,
+performance, deadline behavior and consistent verdict formatting. The
+deterministic fallback remains the trusted presentation when review fails.
