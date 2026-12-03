@@ -40,6 +40,34 @@ and [analytics reference](docs/analytics-reference.md) for the validation and
 deadline rules. Live Ollama evaluations measure whether the model understands
 the question and how often it produces an acceptable first response.
 
+### Approved target: Chain Workflow and Evaluator-Optimizer
+
+The [approved target design](../docs/architecture.md#garmin-chat-workflow) keeps `GarminChatServiceImpl` as the facade/orchestrator, with explicit, typed service stages and a nested LLM Generator → Evaluator → Feedback → Revision workflow. The generator composes an answer; a separate factual gate must prevent unsupported claims. Read-only SQL stays fixed and parameterized rather than model-generated. **This design is a target; the current implementation has not yet completed the LLM evaluator refactoring.**
+
+```mermaid
+flowchart TD
+    A["GarminChatServiceImpl<br/>Facade / Orchestrator"] --> B["IntentExtractor<br/>LLM"]
+    B --> C["IntentValidator<br/>Java"]
+    C --> D["Trusted SQL construction<br/>Java"]
+    D --> E["SQL execution<br/>PostgreSQL"]
+    E --> F["EvidenceValidator<br/>Java"]
+    F --> G["EvaluatorOptimizer<br/>Nested workflow"]
+    G --> H["Generator LLM"]
+    H --> I["Factual verification"]
+    I -->|Verified| J["Evaluator LLM"]
+    I -->|Invalid; retry available| K["Feedback / one revision"]
+    J --> L{"Evaluation"}
+    L -->|PASS + grounded| M["Accepted response"]
+    L -->|NEEDS_IMPROVEMENT| K
+    K --> H
+    L -->|FAIL or exhausted| N["Deterministic fallback"]
+    I -->|Invalid; exhausted| N
+    M --> O["ChatCompletion"]
+    N --> O
+```
+
+The SQL builder and executor are logical responsibilities, not mandatory new wrapper classes. See the [analytics contracts](docs/analytics-reference.md) and [tracking issue #95](https://github.com/andreysirak/garmin-ai-analytics/issues/95).
+
 ## Supported questions and data
 
 | Data | Unit | Calculations |
