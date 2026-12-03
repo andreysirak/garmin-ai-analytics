@@ -73,15 +73,21 @@ public class GarminChatServiceImpl implements GarminChatService {
     String previousId = MDC.get(REQUEST_ID);
     MDC.put(REQUEST_ID, requestId);
     executionLog.info("chat_started");
+    log.info("chat_stage stage=request outcome=START");
     try {
       executionContext.check();
       var task = submit(question, executionContext, requestId);
       ChatAnswer result = await(task, executionContext);
       executionLog.info("chat_completed model_calls={} elapsed_ms={}",
           executionContext.modelCalls(), elapsedMillis(started));
+      log.info("chat_stage stage=request outcome=PASS model_calls={} elapsed_ms={}",
+          executionContext.modelCalls(), elapsedMillis(started));
       return result;
     } catch (RuntimeException failure) {
       executionLog.warn("chat_failed error_type={} model_calls={} elapsed_ms={}",
+          failure.getClass().getSimpleName(), executionContext.modelCalls(),
+          elapsedMillis(started));
+      log.warn("chat_stage stage=request outcome=FAIL error_type={} model_calls={} elapsed_ms={}",
           failure.getClass().getSimpleName(), executionContext.modelCalls(),
           elapsedMillis(started));
       throw failure;
@@ -154,6 +160,7 @@ public class GarminChatServiceImpl implements GarminChatService {
       intent = validateIntent(question, extracted, referenceDate, executionContext);
       log.info("chat_route_selected route={}", intent.getClass().getSimpleName());
     } catch (InvalidAnalyticsRequest rejected) {
+      log.info("chat_stage stage=completion outcome=INTENT_REJECTED");
       return chatCompletion.failed(rejected.getMessage(), null);
     } finally {
       log.info("chat_routing route={} outcome={} elapsed_ms={}",
@@ -161,27 +168,46 @@ public class GarminChatServiceImpl implements GarminChatService {
           (System.nanoTime() - started) / 1_000_000);
     }
     if (intent instanceof AnalyticalIntent.Clarify clarify) {
+      log.info("chat_stage stage=completion outcome=CLARIFICATION");
       return chatCompletion.clarify(clarify.target());
     }
     if (intent instanceof AnalyticalIntent.Unsupported unsupported) {
+      log.info("chat_stage stage=completion outcome=UNSUPPORTED");
       return chatCompletion.unsupported(unsupported.reason());
     }
 
     var query = ((AnalyticalIntent.Analyze) intent).query();
     executionContext.check();
+    long sqlStarted = System.nanoTime();
     var readings = metricAggregationService.aggregate(query);
+    log.info("chat_stage stage=sql outcome=PASS elapsed_ms={}", elapsedMillis(sqlStarted));
     executionContext.check();
+    long evidenceStarted = System.nanoTime();
     var evidence = evidenceValidator.verify(query, readings);
+    log.info("chat_stage stage=evidence_validation outcome=PASS elapsed_ms={}",
+        elapsedMillis(evidenceStarted));
     if (evidence.metrics().stream().allMatch(metric -> metric.value() == null)) {
+      log.info("chat_stage stage=explanation outcome=SKIPPED reason=no_data");
       return chatCompletion.noData(evidence);
     }
 
+    long generationStarted = System.nanoTime();
     var candidate = evidenceExplainer.generate(question, evidence, null, executionContext);
     if (candidate.isEmpty()) {
+      log.info("chat_stage stage=generation outcome=CONTEXT_LIMIT elapsed_ms={}",
+          elapsedMillis(generationStarted));
       return chatCompletion.evidenceContextLimit(evidence);
     }
+    log.info("chat_stage stage=generation outcome=COMPLETE elapsed_ms={}",
+        elapsedMillis(generationStarted));
+    long evaluationStarted = System.nanoTime();
     var reviewed = evaluatorOptimizer.evaluateAndRevise(
         question, evidence, candidate.get(), executionContext);
+    log.info("chat_stage stage=evaluation outcome={} elapsed_ms={}",
+        reviewed.evaluation(), elapsedMillis(evaluationStarted));
+    log.info("chat_stage stage=completion outcome={}",
+        reviewed.evaluation() == EvaluatorOptimizer.Verdict.PASS
+            ? "ANALYZED" : "VERIFIED_FALLBACK");
     return switch (reviewed.evaluation()) {
       case PASS -> chatCompletion.analysis(reviewed.verifiedText(), evidence);
       case NEEDS_IMPROVEMENT, FAIL -> chatCompletion.fallback(evidence);

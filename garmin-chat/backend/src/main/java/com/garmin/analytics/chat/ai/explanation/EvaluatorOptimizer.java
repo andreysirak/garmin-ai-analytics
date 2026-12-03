@@ -34,13 +34,20 @@ public class EvaluatorOptimizer {
       Candidate candidate, ChatExecutionContext context) {
     var first = evaluate(question, evidence, candidate, context, 1);
     if (first.verdict() != Verdict.NEEDS_IMPROVEMENT) {
+      log.info("chat_explanation_revision outcome=SKIPPED verdict={}", first.verdict());
       return result(candidate, first.verdict());
     }
     // Exactly one revision. Never allow the judge to change the verified evidence.
+    long revisionStarted = System.nanoTime();
+    log.info("chat_explanation_revision outcome=START");
     var revision = generator.generate(question, evidence, first.feedback(), context);
     if (revision.isEmpty()) {
+      log.info("chat_explanation_revision outcome=CONTEXT_LIMIT elapsed_ms={}",
+          (System.nanoTime() - revisionStarted) / 1_000_000);
       return result(candidate, Verdict.FAIL);
     }
+    log.info("chat_explanation_revision outcome=COMPLETE elapsed_ms={}",
+        (System.nanoTime() - revisionStarted) / 1_000_000);
     var revised = revision.get();
     return result(revised, evaluate(question, evidence, revised, context, 2).verdict());
   }
@@ -48,31 +55,39 @@ public class EvaluatorOptimizer {
   private Evaluation evaluate(String question, QueryEvidence evidence, Candidate candidate,
       ChatExecutionContext context, int attempt) {
     context.check();
+    long started = System.nanoTime();
+    log.info("chat_explanation_evaluation attempt={} outcome=START", attempt);
     if (candidate.toolCall() || candidate.truncated() || candidate.text() == null
         || candidate.text().isBlank()) {
+      log.info("chat_explanation_evaluation attempt={} outcome=FAIL reason=invalid_candidate", attempt);
       return new Evaluation(Verdict.FAIL, "");
     }
     var prompt = prompts.explanationEvaluation(question, candidate.text(), evidence);
     if (!model.fits(prompt)) {
+      log.info("chat_explanation_evaluation attempt={} outcome=FAIL reason=context_limit", attempt);
       return new Evaluation(Verdict.FAIL, "");
     }
     var response = model.call(prompt, context);
     if (response.toolCall() || response.truncated() || response.text() == null) {
+      log.info("chat_explanation_evaluation attempt={} outcome=FAIL reason=invalid_response", attempt);
       return new Evaluation(Verdict.FAIL, "");
     }
     try {
       var root = json.readTree(response.text());
       if (root == null || !root.isObject() || root.size() != 2
           || !root.path("evaluation").isTextual() || !root.path("feedback").isTextual()) {
+        log.info("chat_explanation_evaluation attempt={} outcome=FAIL reason=invalid_schema", attempt);
         return new Evaluation(Verdict.FAIL, "");
       }
       var verdict = Verdict.valueOf(root.path("evaluation").asText());
       var feedback = root.path("feedback").asText().strip();
       if (feedback.length() > 500
           || (verdict == Verdict.NEEDS_IMPROVEMENT && feedback.isBlank())) {
+        log.info("chat_explanation_evaluation attempt={} outcome=FAIL reason=invalid_feedback", attempt);
         return new Evaluation(Verdict.FAIL, "");
       }
-      log.info("chat_explanation_evaluation attempt={} outcome={}", attempt, verdict);
+      log.info("chat_explanation_evaluation attempt={} outcome={} elapsed_ms={}",
+          attempt, verdict, (System.nanoTime() - started) / 1_000_000);
       return new Evaluation(verdict, feedback);
     } catch (Exception malformed) {
       log.info("chat_explanation_evaluation attempt={} outcome=FAIL reason=invalid_json", attempt);

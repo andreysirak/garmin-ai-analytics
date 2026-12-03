@@ -55,6 +55,12 @@ class ChatDiagnosticsIT {
               .containsEntry("chatRequestId", requestIds.getFirst()));
       assertThat(normal.text()).contains("model_started turn=1", "model_completed turn=3",
           "sql_completed", "chat_completed model_calls=3",
+          "chat_stage stage=sql outcome=PASS",
+          "chat_stage stage=evidence_validation outcome=PASS",
+          "chat_stage stage=generation outcome=COMPLETE",
+          "chat_stage stage=evaluation outcome=PASS",
+          "chat_stage stage=completion outcome=ANALYZED",
+          "chat_explanation_evaluation attempt=1 outcome=PASS",
           "chat_route_selected route=Analyze", "chat_completion status=analyzed",
           "elapsed_ms=", "prompt_sha256=",
           "prompt_tokens=null", "completion_tokens=null")
