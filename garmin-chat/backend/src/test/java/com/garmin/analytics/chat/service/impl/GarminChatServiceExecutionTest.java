@@ -37,7 +37,7 @@ import org.springframework.web.client.RestClient;
 class GarminChatServiceExecutionTest {
 
   private static final AggregationLoader NO_READINGS = query -> {
-    throw new AssertionError("Routing must finish before loading readings");
+    throw new AssertionError("Intent must finish before loading readings");
   };
 
   @Test

@@ -58,7 +58,7 @@ class ProductionEvaluationContractIT {
       var frozen = JSON.readTree(input);
       var intentPrompt = prompts.intentExtraction("Total steps yesterday?", REFERENCE);
       assertThat(intentPrompt.getSystemMessage().getText())
-          .isEqualTo(frozen.get("routing_system").asText()
+          .isEqualTo(frozen.get("intent_system").asText()
               .replace("${reference_date}", REFERENCE.toString())
               .replace("${timezone}", PROPERTIES.timezone().toString())
               .replace("${max_query_days}", Integer.toString(PROPERTIES.maxQueryDays())));
@@ -66,7 +66,7 @@ class ProductionEvaluationContractIT {
       var chatClient = client(configuration, prompt -> {
         var options = (OllamaChatOptions) prompt.getOptions();
         assertThat(JSON.<JsonNode>valueToTree(options.getFormat()))
-            .isEqualTo(frozen.get("routing_schema"));
+            .isEqualTo(frozen.get("intent_schema"));
         assertThat(options.getInternalToolExecutionEnabled()).isFalse();
         return response("synthetic");
       }, new ChatDiagnostics(JSON));
@@ -100,7 +100,7 @@ class ProductionEvaluationContractIT {
         ZoneOffset.UTC);
     var validator = new IntentValidator(PROPERTIES, clock);
     String rolling = """
-        {"route":"ANALYZE","selection":{"metrics":["totalSteps"],"aggregation":"SUM",
+        {"outcome":"ANALYZE","selection":{"metrics":["totalSteps"],"aggregation":"SUM",
          "period":{"type":"LAST_N_DAYS","days":7}}}
         """;
     var analysis = (AnalyticalIntent.Analyze) extract(rolling, validator, diagnostics);
@@ -108,9 +108,9 @@ class ProductionEvaluationContractIT {
     var range = analysis.query().range();
     assertThat(range.startDate()).isEqualTo(LocalDate.of(2026, 11, 12));
     assertThat(range.endDate()).isEqualTo(LocalDate.of(2026, 11, 18));
-    for (String invalid : List.of("{\"route\":\"CLARIFY\",\"route\":\"ANALYZE\"}",
-        "{\"route\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":42}",
-        "{\"route\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":false}",
+    for (String invalid : List.of("{\"outcome\":\"CLARIFY\",\"outcome\":\"ANALYZE\"}",
+        "{\"outcome\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":42}",
+        "{\"outcome\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":false}",
         rolling.replace("totalSteps", "restingHeartRate"), rolling.replace("days\":7", "days\":32"),
         rolling.replace("ANALYZE", "TREND"),
         rolling.replace("\"metrics\":", "\"operation\":\"TREND\",\"metrics\":"),
@@ -157,7 +157,7 @@ class ProductionEvaluationContractIT {
     var extractor = new IntentExtractor(modelExecutor,
         () -> ChatModelAvailability.Status.AVAILABLE, prompts, JSON);
     var referenceDate = validator.referenceDate();
-    var output = extractor.extract("Routing replay", referenceDate, requestContext());
+    var output = extractor.extract("Intent replay", referenceDate, requestContext());
     return validator.validate(output, referenceDate);
   }
 

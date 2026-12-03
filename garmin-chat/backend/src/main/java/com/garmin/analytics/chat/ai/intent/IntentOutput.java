@@ -5,9 +5,9 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.garmin.analytics.chat.ai.intent.AnalyticalIntent.UnsupportedReason;
 import com.garmin.analytics.chat.model.AnalyticsSelection;
 
-@JsonPropertyOrder({"route", "selection", "target", "question", "reason"})
+@JsonPropertyOrder({"outcome", "selection", "target", "question", "reason"})
 public record IntentOutput(
-    @JsonProperty(value = "route", required = true) Outcome outcome,
+    @JsonProperty(value = "outcome", required = true) Outcome outcome,
     AnalyticsSelection selection,
     ClarificationTarget target,
     String question,

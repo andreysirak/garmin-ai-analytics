@@ -132,7 +132,7 @@ class GarminChatServiceIT {
   }
 
   @Test
-  void handlesAnUnsupportedMetricFromStructuredRouting() throws IOException {
+  void handlesAnUnsupportedMetricFromStructuredIntent() throws IOException {
     var chat = service(repository, prompt -> response(
         ChatTestSupport.unsupported("UNSUPPORTED_METRIC")));
     assertThat(chat.answer("What was my average walking speed last week?").answer())
@@ -142,22 +142,22 @@ class GarminChatServiceIT {
 
   @ParameterizedTest
   @ValueSource(strings = {"{}", "analysis plan",
-      "{\"route\":\"UNSUPPORTED\",\"route\":\"CLARIFY\",\"target\":\"PERIOD\","
+      "{\"outcome\":\"UNSUPPORTED\",\"outcome\":\"CLARIFY\",\"target\":\"PERIOD\","
           + "\"question\":\"Which period?\"}"})
-  void reportsMalformedRoutingOutput(String output) throws IOException {
+  void reportsMalformedIntentOutput(String output) throws IOException {
     var answer = service(repository, prompt -> response(output)).answer("Total steps yesterday?");
-    assertThat(answer.answer()).contains("did not return a valid routing response");
+    assertThat(answer.answer()).contains("did not return a valid intent response");
     assertThat(answer.startDate()).isNull();
     verifyNoInteractions(repository);
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"{\"route\":\"ANALYZE\"}",
-      "{\"route\":\"UNSUPPORTED\",\"reason\":\"OTHER\",\"target\":\"PERIOD\"}",
-      "{\"route\":\"CLARIFY\",\"target\":\"PERIOD\",\"question\":\" \"}"})
-  void reportsInconsistentRoutingDecisions(String output) throws IOException {
+  @ValueSource(strings = {"{\"outcome\":\"ANALYZE\"}",
+      "{\"outcome\":\"UNSUPPORTED\",\"reason\":\"OTHER\",\"target\":\"PERIOD\"}",
+      "{\"outcome\":\"CLARIFY\",\"target\":\"PERIOD\",\"question\":\" \"}"})
+  void reportsInconsistentIntentDecisions(String output) throws IOException {
     var answer = service(repository, prompt -> response(output)).answer("Total steps yesterday?");
-    assertThat(answer.answer()).contains("inconsistent routing decision");
+    assertThat(answer.answer()).contains("inconsistent intent decision");
     assertThat(answer.startDate()).isNull();
     verifyNoInteractions(repository);
   }
@@ -226,7 +226,7 @@ class GarminChatServiceIT {
 
   @ParameterizedTest
   @MethodSource("invalidArguments")
-  void rejectsInvalidRoutingArgumentsBeforeLoadingData(String arguments) throws IOException {
+  void rejectsInvalidIntentArgumentsBeforeLoadingData(String arguments) throws IOException {
     var chat = service(repository, prompt -> response(ChatTestSupport.analyze(arguments)));
     var answer = chat.answer("Synthetic question");
 

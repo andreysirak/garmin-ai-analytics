@@ -156,7 +156,7 @@ class ChainWorkflowRefinementIT {
       return response(analyze(INCOMPLETE.replace("SUM", "CORRELATION")));
     });
     assertThat(chat.answer("Correlate steps and sleep from 2026-11-09?").answer())
-        .contains("did not return a valid routing response");
+        .contains("did not return a valid intent response");
     assertThat(calls.get()).isOne();
     verifyNoInteractions(repository);
   }

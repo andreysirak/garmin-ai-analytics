@@ -101,9 +101,9 @@ class GarminChatFlowIT {
       assertThat(body.at("/messages/0/content").asText()).contains("2026-11-16", "Europe/Oslo");
       var branches = body.at("/format/anyOf");
       assertThat(branches).hasSize(3);
-      assertRoutingBranch(branches.get(0), "CLARIFY", "target", "question");
-      assertRoutingBranch(branches.get(1), "UNSUPPORTED", "reason");
-      assertRoutingBranch(branches.get(2), "ANALYZE", "selection");
+      assertIntentBranch(branches.get(0), "CLARIFY", "target", "question");
+      assertIntentBranch(branches.get(1), "UNSUPPORTED", "reason");
+      assertIntentBranch(branches.get(2), "ANALYZE", "selection");
       assertThat(body.at("/tools").size()).isZero();
     }).andRespond(withSuccess(modelResponse(ChatTestSupport.analyze(arguments)),
         MediaType.APPLICATION_JSON));
@@ -183,12 +183,12 @@ class GarminChatFlowIT {
     server.verify();
   }
 
-  private static void assertRoutingBranch(JsonNode branch,
+  private static void assertIntentBranch(JsonNode branch,
       String... fields) {
     assertThat(branch.get("additionalProperties").asBoolean()).isFalse();
     assertThat(branch.at("/properties/route/enum/0").asText()).isEqualTo(fields[0]);
     var required = new ArrayList<>(List.of(fields));
-    required.set(0, "route");
+    required.set(0, "outcome");
     assertThat(branch.get("required")).map(field -> field.asText()).containsExactlyElementsOf(
         required);
     var propertyNames = new ArrayList<String>();

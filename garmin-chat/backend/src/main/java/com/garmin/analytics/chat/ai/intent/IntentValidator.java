@@ -108,7 +108,7 @@ public class IntentValidator {
     } catch (IncompletePeriod incomplete) {
       throw incomplete;
     } catch (InvalidAnalyticsRequest invalid) {
-      log.info("chat_routing_validation_rejected outcome=invalid_analytics_arguments reason={}",
+      log.info("chat_intent_validation_rejected outcome=invalid_analytics_arguments reason={}",
           invalid.getMessage());
       throw new InvalidAnalyticsRequest("The model selected an invalid analysis. "
           + "Please try rephrasing your question.", invalid);
@@ -126,7 +126,7 @@ public class IntentValidator {
           && output.question() == null && output.reason() != null;
     };
     if (!consistent) {
-      throw new InvalidAnalyticsRequest("The model returned an inconsistent routing decision. "
+      throw new InvalidAnalyticsRequest("The model returned an inconsistent intent decision. "
           + "Please try rephrasing your question.");
     }
   }

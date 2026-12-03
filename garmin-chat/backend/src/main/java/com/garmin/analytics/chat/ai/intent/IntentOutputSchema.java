@@ -70,8 +70,8 @@ public final class IntentOutputSchema {
     branch.put("type", "object");
     branch.put("additionalProperties", false);
     var properties = branch.putObject("properties");
-    properties.putObject("route").put("type", "string").putArray("enum").add(outcome.name());
-    var required = branch.putArray("required").add("route");
+    properties.putObject("outcome").put("type", "string").putArray("enum").add(outcome.name());
+    var required = branch.putArray("required").add("outcome");
     for (String field : branchFields) {
       properties.set(field, fields.get(field));
       required.add(field);

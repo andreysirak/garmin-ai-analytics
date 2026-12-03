@@ -174,16 +174,16 @@ public final class ChatTestSupport {
   }
 
   public static String analyze(String selection) {
-    return "{\"route\":\"ANALYZE\",\"selection\":" + selection + "}";
+    return "{\"outcome\":\"ANALYZE\",\"selection\":" + selection + "}";
   }
 
   public static String clarify(String target, String question) {
-    return JSON.createObjectNode().put("route", "CLARIFY").put("target", target)
+    return JSON.createObjectNode().put("outcome", "CLARIFY").put("target", target)
         .put("question", question).toString();
   }
 
   public static String unsupported(String reason) {
-    return JSON.createObjectNode().put("route", "UNSUPPORTED").put("reason", reason).toString();
+    return JSON.createObjectNode().put("outcome", "UNSUPPORTED").put("reason", reason).toString();
   }
 
   public static ChatResponse toolCall(String arguments) {

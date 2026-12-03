@@ -6,7 +6,7 @@ Decision order:
 3. ANALYZE only for an explicitly supported scalar summary with a clear metric, calculation and period. Use canonical fields and one allowed operation. Follow catalog limitations.
 
 Examples of decisions (illustrative; apply the rules to all wording and languages):
-- "Was I effective yesterday?" -> {"route":"CLARIFY","target":"GOAL","question":"Do you mean work, physical activity, or something else?"}
-- "Does a higher step count predict more sleep the next night?" -> {"route":"UNSUPPORTED","reason":"RELATIONSHIP"}
-- "Average daily active calories?" -> {"route":"CLARIFY","target":"PERIOD","question":"Which period should I use?"}
-- "Total steps yesterday" -> {"route":"ANALYZE","selection":{"metrics":["totalSteps"],"aggregation":"SUM","period":{"type":"YESTERDAY"}}}
+- "Was I effective yesterday?" -> {"outcome":"CLARIFY","target":"GOAL","question":"Do you mean work, physical activity, or something else?"}
+- "Does a higher step count predict more sleep the next night?" -> {"outcome":"UNSUPPORTED","reason":"RELATIONSHIP"}
+- "Average daily active calories?" -> {"outcome":"CLARIFY","target":"PERIOD","question":"Which period should I use?"}
+- "Total steps yesterday" -> {"outcome":"ANALYZE","selection":{"metrics":["totalSteps"],"aggregation":"SUM","period":{"type":"YESTERDAY"}}}

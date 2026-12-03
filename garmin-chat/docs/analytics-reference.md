@@ -50,7 +50,7 @@ duplicate metrics, incorrect JSON types, contradictory periods
 and invalid/future dates are rejected. The reference date and timezone stay in
 the system message; the question is passed verbatim as the user message.
 
-The Java metric catalog generates the system context before routing.
+The Java metric catalog generates the system context before intent.
 It lists field meaning, units, synonyms, allowed aggregations and limitations
 for the four supported fields. The model should clarify ambiguity without
 querying the database, including questions about work productivity. The service covers
@@ -180,7 +180,7 @@ A request with no eligible readings returns a no-data response
 and selected dates without an explanation turn.
 
 Before each inference turn, `PromptBudget` estimates one token per UTF-8 byte
-of the messages and the routing schema when present.
+of the messages and the intent schema when present.
 It also reserves 512 tokens for template overhead and `chat.responseTokens`
 for output. Oversized questions stop before Ollama and SQL. If the first explanation prompt exceeds the budget, the backend requests a
 shorter question or fewer metrics. If only the revision prompt exceeds the
