@@ -3,6 +3,8 @@ package com.garmin.analytics.chat.service.impl;
 import com.garmin.analytics.chat.ai.ChatCompletion;
 import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer;
 import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer;
+import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer.Candidate;
+import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer.ReviewedExplanation;
 import com.garmin.analytics.chat.ai.intent.AnalyticalIntent;
 import com.garmin.analytics.chat.ai.intent.IntentExtractor;
 import com.garmin.analytics.chat.ai.intent.IntentOutput;
@@ -17,9 +19,13 @@ import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.execution.exception.ChatRequestInterruptedException;
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
 import com.garmin.analytics.chat.model.ChatAnswer;
+import com.garmin.analytics.chat.model.MetricAggregation;
+import com.garmin.analytics.chat.model.QueryEvidence;
 import com.garmin.analytics.chat.model.QueryIntent;
 import com.garmin.analytics.chat.service.GarminChatService;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -168,7 +174,7 @@ public class GarminChatServiceImpl implements GarminChatService {
       log.info("chat_stage stage=completion outcome=UNSUPPORTED");
       return chatCompletion.unsupported(unsupported.reason());
     }
-    return analyze(question, ((AnalyticalIntent.Analyze) intent).query(), context);
+    return analyze(new AnalysisRequest(question, ((AnalyticalIntent.Analyze) intent).query(), context));
   }
 
   private AnalyticalIntent resolveIntent(String question, ChatExecutionContext executionContext) {
@@ -189,43 +195,88 @@ public class GarminChatServiceImpl implements GarminChatService {
     }
   }
 
-  private ChatAnswer analyze(String question, QueryIntent query, ChatExecutionContext context) {
-    context.check();
-    long sqlStarted = System.nanoTime();
-    var readings = metricAggregationService.aggregate(query);
-    log.info("chat_stage stage=sql outcome=PASS elapsed_ms={}", elapsedMillis(sqlStarted));
-    context.check();
-    long evidenceStarted = System.nanoTime();
-    var evidence = evidenceValidator.verify(query, readings);
-    log.info("chat_stage stage=evidence_validation outcome=PASS elapsed_ms={}",
-        elapsedMillis(evidenceStarted));
-    if (evidence.metrics().stream().allMatch(metric -> metric.value() == null)) {
+  /**
+   * A fixed chain: each stage consumes one typed result from the previous stage.
+   * Early exits are completion decisions, not alternative processing workflows.
+   */
+  private ChatAnswer analyze(AnalysisRequest request) {
+    var verified = verify(aggregate(request));
+    if (verified.evidence().metrics().stream().allMatch(metric -> metric.value() == null)) {
       log.info("chat_stage stage=explanation outcome=SKIPPED reason=no_data");
-      return chatCompletion.noData(evidence);
+      return chatCompletion.noData(verified.evidence());
     }
 
-    long generationStarted = System.nanoTime();
-    var candidate = evidenceExplainer.generate(question, evidence, null, context);
+    var generated = generate(verified);
+    if (generated.isEmpty()) {
+      return chatCompletion.evidenceContextLimit(verified.evidence());
+    }
+    return complete(review(generated.orElseThrow()));
+  }
+
+  private AggregatedAnalysis aggregate(AnalysisRequest request) {
+    request.execution().check();
+    long started = System.nanoTime();
+    var readings = metricAggregationService.aggregate(request.query());
+    log.info("chat_stage stage=sql outcome=PASS elapsed_ms={}", elapsedMillis(started));
+    return new AggregatedAnalysis(request, readings);
+  }
+
+  private VerifiedAnalysis verify(AggregatedAnalysis aggregated) {
+    aggregated.request().execution().check();
+    long started = System.nanoTime();
+    var evidence = evidenceValidator.verify(aggregated.request().query(), aggregated.readings());
+    log.info("chat_stage stage=evidence_validation outcome=PASS elapsed_ms={}",
+        elapsedMillis(started));
+    return new VerifiedAnalysis(aggregated.request(), evidence);
+  }
+
+  private Optional<GeneratedAnalysis> generate(VerifiedAnalysis verified) {
+    long started = System.nanoTime();
+    var candidate = evidenceExplainer.generate(
+        verified.request().question(), verified.evidence(), null, verified.request().execution());
     if (candidate.isEmpty()) {
       log.info("chat_stage stage=generation outcome=CONTEXT_LIMIT elapsed_ms={}",
-          elapsedMillis(generationStarted));
-      return chatCompletion.evidenceContextLimit(evidence);
+          elapsedMillis(started));
+      return Optional.empty();
     }
     log.info("chat_stage stage=generation outcome=COMPLETE elapsed_ms={}",
-        elapsedMillis(generationStarted));
-    long evaluationStarted = System.nanoTime();
+        elapsedMillis(started));
+    return Optional.of(new GeneratedAnalysis(verified, candidate.orElseThrow()));
+  }
+
+  private ReviewedAnalysis review(GeneratedAnalysis generated) {
+    var verified = generated.verified();
+    long started = System.nanoTime();
     var reviewed = evaluatorOptimizer.evaluateAndRevise(
-        question, evidence, candidate.get(), context);
+        verified.request().question(), verified.evidence(),
+        generated.candidate(), verified.request().execution());
     log.info("chat_stage stage=evaluation outcome={} elapsed_ms={}",
-        reviewed.evaluation(), elapsedMillis(evaluationStarted));
+        reviewed.evaluation(), elapsedMillis(started));
+    return new ReviewedAnalysis(verified.evidence(), reviewed);
+  }
+
+  private ChatAnswer complete(ReviewedAnalysis result) {
+    var reviewed = result.reviewed();
     log.info("chat_stage stage=completion outcome={}",
         reviewed.evaluation() == EvaluatorOptimizer.Verdict.PASS
             ? "ANALYZED" : "VERIFIED_FALLBACK");
     return switch (reviewed.evaluation()) {
-      case PASS -> chatCompletion.analysis(reviewed.verifiedText(), evidence);
-      case NEEDS_IMPROVEMENT, FAIL -> chatCompletion.fallback(evidence);
+      case PASS -> chatCompletion.analysis(reviewed.verifiedText(), result.evidence());
+      case NEEDS_IMPROVEMENT, FAIL -> chatCompletion.fallback(result.evidence());
     };
   }
+
+  private record AnalysisRequest(String question, QueryIntent query,
+                                 ChatExecutionContext execution) {}
+
+  private record AggregatedAnalysis(AnalysisRequest request,
+                                    List<MetricAggregation> readings) {}
+
+  private record VerifiedAnalysis(AnalysisRequest request, QueryEvidence evidence) {}
+
+  private record GeneratedAnalysis(VerifiedAnalysis verified, Candidate candidate) {}
+
+  private record ReviewedAnalysis(QueryEvidence evidence, ReviewedExplanation reviewed) {}
 
   private AnalyticalIntent validateIntent(String question, IntentOutput extracted,
       LocalDate referenceDate, ChatExecutionContext executionContext) {
