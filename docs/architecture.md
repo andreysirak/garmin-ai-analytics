@@ -8,36 +8,40 @@ Airflow schedules independent Java 25 ingestion jobs in Kubernetes Pods. Authent
 
 ## Garmin Chat workflow
 
+### Approved target design (December 3, 2026)
+
+The following diagram captures the approved **direction** for the Garmin Chat refactoring on `fix/chat-answer-quality`. It is a logical workflow, **not** a claim that every service or the LLM-based evaluator is already implemented.
+
 ```mermaid
 flowchart TD
-    Q[User question] --> I[Extract structured intent]
-    I --> V[Validate intent]
-    V -->|One repair if eligible| R[Revise and revalidate intent]
-    V -->|Validated query| A[Run scalar aggregation]
-    R -->|Validated query| A
-    V -->|Clarify, unsupported, or invalid| X[Return controlled response]
-    R -->|Clarify, unsupported, or invalid| X
-    A --> E[Verify values, dates, units, and coverage]
-    E -->|No numeric data| X
-    E -->|Verified numeric data| G[Generate evidence-based explanation]
-    G --> C[Evaluate explanation]
-    C -->|Verified| O[Return answer]
-    C -->|One revision if eligible| F[Revise and evaluate explanation]
-    F -->|Verified or deterministic fallback| O
-    C -->|Tool call| X
-    F -->|Tool call| X
+    A["GarminChatServiceImpl<br/>Facade / Orchestrator"] --> B["IntentExtractor<br/>LLM"]
+    B --> C["IntentValidator<br/>Java"]
+    C --> D["SQL Query Builder<br/>Trusted Java query construction"]
+    D --> E["SQL Executor<br/>Read-only PostgreSQL"]
+    E --> F["EvidenceValidator<br/>Java"]
+    F --> G["EvaluatorOptimizer<br/>Nested AI workflow"]
+    G --> H["Generator LLM<br/>Natural-language explanation"]
+    H --> V["Deterministic factual verification<br/>Grounding gate"]
+    V -->|Valid| J["Evaluator LLM<br/>Qualitative feedback"]
+    V -->|Repairable, attempt remains| R["Revision<br/>Bounded feedback"]
+    J --> K{"Evaluation"}
+    K -->|NEEDS_IMPROVEMENT, attempt remains| R
+    R --> H
+    K -->|PASS and factually verified| P["Accepted explanation"]
+    K -->|FAIL or limit reached| X["Deterministic fallback"]
+    V -->|Invalid, limit reached| X
+    P --> Z["ChatCompletion<br/>Final answer"]
+    X --> Z
+    G -.->|terminal and no-data paths handled by facade| Z
 ```
 
-`GarminChatServiceImpl` owns the Chain Workflow. Java validates the intent
-and calls scalar aggregation directly. PostgreSQL returns values for the
-configured profile. The model proposes a natural-language explanation and the
-evaluator verifies its claims against the evidence before returning it.
-Timeouts and infrastructure errors can end the chain at any stage.
+`GarminChatServiceImpl` stays the sole application facade and explicitly delegates each step through composition; it is **not** a loop over prompts. The query builder and SQL executor boxes denote distinct responsibilities, not mandatory new wrapper classes: retain the current trusted parameterized SQL, `MetricAggregationService`, and repository boundaries where they already suffice. The nested `EvaluatorOptimizer` owns bounded generation, factual verification, LLM qualitative evaluation, feedback, and at most one explanation revision. The generator writes an explanation, not merely metric ordering. Every accepted response must pass deterministic grounding; a model's `PASS` alone cannot authorize unsupported facts. The safe fallback is generated from evidence and uses no additional model call.
 
-See the [Garmin Chat analytics reference](../garmin-chat/docs/analytics-reference.md)
-and [Chain Workflow ADR](decisions/0004-chat-chain-workflow.md).
-Real-model reliability is tracked in
-[#66](https://github.com/andreysirak/garmin-ai-analytics/issues/66).
+Clarification, unsupported requests, no eligible measurements, exhausted context budgets, model/tool violations, timeouts and cancellation are controlled exits outside the diagram's normal happy path. Keep existing HTTP response contracts, server-selected profile, request isolation, and diagnostics. Preserve SOLID/SRP, high cohesion, low coupling, DRY/KISS/YAGNI; do not add a generic agent framework or a class per visual box.
+
+**Current implementation:** intent extraction, intent validation, fixed parameterized PostgreSQL aggregation, evidence validation, LLM explanation, Java regex-based explanation verification, one revision, and deterministic fallback. The **target** replaces qualitative regex parsing with an LLM evaluator while retaining independent factual verification. Exact structured-output contracts and increased model-call budget remain subject to implementation review.
+
+See [issue #95](https://github.com/andreysirak/garmin-ai-analytics/issues/95), the [Garmin Chat overview](../garmin-chat/README.md), [analytics reference](../garmin-chat/docs/analytics-reference.md), and [Chain Workflow ADR](decisions/0004-chat-chain-workflow.md). The prior workflow diagram and its explanation-verification description have been replaced here to avoid conflicting illustrations.
 
 ### Model integration
 
