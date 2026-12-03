@@ -179,10 +179,11 @@ public class GarminChatServiceImpl implements GarminChatService {
     try {
       extracted = intentExtractor.extract(question, referenceDate, executionContext);
       intent = validateIntent(question, extracted, referenceDate, executionContext);
-      log.info("chat_route_selected route={}", intent.getClass().getSimpleName());
+      log.info("chat_stage stage=intent_validation outcome=PASS intent_type={}",
+          intent.getClass().getSimpleName());
       return intent;
     } finally {
-      log.info("chat_routing route={} outcome={} elapsed_ms={}",
+      log.info("chat_stage stage=intent_resolution intent_outcome={} outcome={} elapsed_ms={}",
           extracted == null ? "unknown" : extracted.outcome(),
           intent == null ? "FAIL" : "PASS", elapsedMillis(started));
     }
