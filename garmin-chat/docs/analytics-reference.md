@@ -5,6 +5,24 @@ parameterized SQL and evidence-checked explanation.
 
 [Chat overview](../README.md) · [Setup](setup.md) · [Verification](testing.md)
 
+## Approved target architecture — December 3, 2026
+
+The [approved Garmin Chat Chain Workflow diagram](../../docs/architecture.md#garmin-chat-workflow) is the design reference, also reproduced in the [chat README](../README.md#approved-target-chain-workflow-and-evaluator-optimizer). This section distinguishes the **target** from the current implementation documented below.
+
+| Target stage | Responsibility |
+| --- | --- |
+| `GarminChatServiceImpl` | Sole application facade: explicit sequence, early exits and request execution boundary |
+| `IntentExtractor`, `IntentValidator`, `IntentRefinement` | LLM intent extraction, deterministic validation, bounded date repair |
+| SQL construction | Trusted catalog and parameter selection, **not** unrestricted model-generated SQL |
+| SQL execution | Existing `MetricAggregationService` and PostgreSQL repository execute fixed read-only parameterized SQL |
+| `EvidenceValidator` | Verify metric identity, exact values, units, dates and measurement coverage |
+| `EvaluatorOptimizer` | Nested generator → grounding → qualitative LLM evaluator → feedback → at most one revision |
+| `ChatCompletion`, `VerifiedSummaryFormatter` | Construct accepted response or safe, evidence-only fallback |
+
+The generator must produce natural language, not only reorder metric identifiers. A qualitative LLM evaluator assesses clarity, relevance and completeness, but a PASS is insufficient without independent factual grounding. Neither a self-reported structured-claim list nor a second LLM judgment alone guarantees that arbitrary prose is grounded. Any unsupported output must fall back safely. Reuse current SQL abstraction boundaries instead of adding a class for each diagram box. Preserve deadlines, cancellation, model-call accounting, request isolation, HTTP contracts, provisional sleep eligibility and SOLID/SRP/DRY/KISS/YAGNI principles.
+
+**Status:** The documented architecture is approved as a target. At the baseline, the application still uses Java regex-based deterministic explanation evaluation and has no dedicated qualitative evaluator LLM. The latter and its model-call cost require implementation and verification; do not present future behavior as already shipped.
+
 ## Analytics selection contract
 
 The model proposes metric, calculation and period fields. Java validates them
