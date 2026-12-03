@@ -11,7 +11,7 @@ public final class ChatExecutionContext {
   private volatile boolean cancelled;
   private final AtomicInteger modelCalls = new AtomicInteger();
 
-  ChatExecutionContext(long expiresAtNanos) {
+  public ChatExecutionContext(long expiresAtNanos) {
     this.expiresAtNanos = expiresAtNanos;
   }
 
@@ -29,15 +29,15 @@ public final class ChatExecutionContext {
     }
   }
 
-  long remainingNanos() {
+  public long remainingNanos() {
     return expiresAtNanos - System.nanoTime();
   }
 
-  void cancel() {
+  public void cancel() {
     cancelled = true;
   }
 
-  int modelCalls() {
+  public int modelCalls() {
     return modelCalls.get();
   }
 }
