@@ -1,5 +1,6 @@
 package com.garmin.analytics.chat.ai.explanation;
 
+import com.garmin.analytics.chat.ai.MetricDisplay;
 import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer.Candidate;
 import com.garmin.analytics.chat.model.DataCoverage;
 import com.garmin.analytics.chat.model.DateRange;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
@@ -23,7 +25,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class ExplanationEvaluator {
 
-  private static final String VALUE = "(?<value>-?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)"
+  private static final String VALUE = "(?<approx>about |approximately )?(?<value>-?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)"
       + "(?:\\.[0-9]+)?)";
   private static final String UNIT = "(?<unit>steps?|bpm|beats per minute|kcal|kilocalories|hours?)\\b";
   private static final String CALCULATION = "(?<operation>partial total|total|average|maximum|minimum)";
@@ -34,7 +36,7 @@ public class ExplanationEvaluator {
       "you (?<operation>averaged|recorded a total of|recorded a partial total of) "
           + VALUE + " (?<unit>steps?)\\b(?<tail>.*)");
   private static final Pattern NO_READING = Pattern.compile(
-      "no numeric readings for (?<label>[a-z -]+?)(?<tail>,? with .+)?");
+      "no (?:numeric|eligible) readings for (?<label>[a-z -]+?)(?<tail>,? with .+)?");
   private static final String ISO_DATE = "[0-9]{4}-[0-9]{2}-[0-9]{2}";
   private static final Pattern EXPLICIT_PERIOD = Pattern.compile(
       "(?:from )?(?<start>" + ISO_DATE + ") (?:through|to) (?<end>" + ISO_DATE
@@ -42,21 +44,21 @@ public class ExplanationEvaluator {
   private static final Pattern ROLLING_PERIOD = Pattern.compile("(?:over )?the last ([0-9]+) days");
   private static final Pattern COVERAGE = Pattern.compile(
       "(?:coverage: |data (?:available for|on) )?(?<observed>[0-9]+) of (?<expected>[0-9]+)"
-          + " days(?: with numeric data)?(?: \\((?<breakdown>[^()]+)\\))?");
+          + " days(?<basis> with numeric data| with eligible readings)?(?: \\((?<breakdown>[^()]+)\\))?");
   private static final Pattern COMPLETE_COVERAGE = Pattern.compile(
       "(?:data available for all|complete coverage over) (?<expected>[a-z0-9]+) days?");
   private static final Pattern COVERAGE_DETAIL = Pattern.compile(
-      "([0-9]+) (missing summary day|absent field|null reading|invalid reading|recorded zero)s?");
+      "([0-9]+) (missing summary day|absent field|null reading|invalid reading|recorded zero|unconfirmed zero-duration reading|negative duration)s?(?: excluded)?");
   private static final Pattern CLAUSE_SEPARATOR = Pattern.compile("(?<=\\.)\\s+|\\R+");
   private static final List<String> DAY_COUNTS = List.of("zero", "one", "two", "three",
       "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve");
 
   public Assessment evaluate(Candidate candidate, QueryEvidence evidence, LocalDate referenceDate) {
     if (candidate.toolCall()) {
-      return new Assessment(Evaluation.FAIL, "Unexpected tool call.");
+      return new Assessment(Evaluation.FAIL, Failure.UNEXPECTED_TOOL_CALL);
     }
     if (candidate.truncated() || candidate.text() == null || candidate.text().isBlank()) {
-      return improve("Return a complete explanation with the metric readings, period and coverage.");
+      return improve(Failure.INCOMPLETE_TEXT);
     }
 
     var coveredMetrics = new HashSet<String>();
@@ -73,68 +75,73 @@ public class ExplanationEvaluator {
       if (clause.startsWith("period: ") || clause.startsWith("from ")) {
         if (!matchesPeriod(clause.replaceFirst("^period: ", ""), evidence.dateRange(),
             referenceDate)) {
-          return improve("Use the verified inclusive period.");
+          return improve(Failure.WRONG_PERIOD);
         }
         hasPeriod = true;
         continue;
       }
       if (pendingCoverage != null) {
         if (!matchesCoverage(clause, pendingCoverage.coverage())) {
-          return improve("Report the verified days with data and expected days for each metric.");
+          return improve(Failure.WRONG_COVERAGE);
         }
         pendingCoverage = null;
         continue;
       }
 
-      var reading = parseReading(clause, evidence);
-      if (reading.isEmpty() || !coveredMetrics.add(reading.get().metric().metric())) {
-        return improve("Use only the requested metrics and verified values, units and calculation. "
-            + "Remove unsupported claims and repeated readings.");
+      var reading = parseReading(clause);
+      if (reading.isEmpty()) {
+        return improve(Failure.UNRECOGNIZED_CLAIM);
       }
       var claim = reading.get();
+      var requested = findMetric(evidence, claim.label());
+      if (requested.isEmpty()) {
+        return improve(Failure.UNREQUESTED_METRIC);
+      }
+      var metric = requested.get();
+      if (!coveredMetrics.add(metric.metric())) {
+        return improve(Failure.DUPLICATE_METRIC);
+      }
+      var failure = validateReading(claim, evidence.aggregation(), metric);
+      if (failure != Failure.NONE) {
+        return improve(failure);
+      }
       if (!claim.period().isEmpty()) {
         if (!matchesPeriod(claim.period(), evidence.dateRange(), referenceDate)) {
-          return improve("Use the verified inclusive period.");
+          return improve(Failure.WRONG_PERIOD);
         }
         hasPeriod = true;
       }
       if (claim.coverage().isEmpty()) {
-        pendingCoverage = claim.metric();
-      } else if (!matchesCoverage(claim.coverage(), claim.metric().coverage())) {
-        return improve("Use the verified days with data and expected days for each metric.");
+        pendingCoverage = metric;
+      } else if (!matchesCoverage(claim.coverage(), metric.coverage())) {
+        return improve(Failure.WRONG_COVERAGE);
       }
     }
     if (pendingCoverage != null || coveredMetrics.size() != evidence.metrics().size()
         || !hasPeriod) {
-      return improve("Include the verified period and a reading and coverage for every metric.");
+      return improve(Failure.MISSING_FACTS);
     }
-    return new Assessment(Evaluation.PASS, "");
+    return new Assessment(Evaluation.PASS, Failure.NONE);
   }
 
-  private static Optional<Claim> parseReading(String clause, QueryEvidence evidence) {
+  private static Optional<Claim> parseReading(String clause) {
     var stated = STATED_READING.matcher(clause);
-    var steps = STEPS_PARAPHRASE.matcher(clause);
-    var missing = NO_READING.matcher(clause);
     if (stated.matches()) {
-      return findMetric(evidence, stated.group("label"))
-          .filter(metric -> matchesReading(stated.group("operation"), stated.group("value"),
-              stated.group("unit"), evidence.aggregation(), metric))
-          .map(metric -> claim(metric, stated.group("tail")));
+      return Optional.of(claim(stated.group("label"), stated, stated.group("tail")));
     }
+    var steps = STEPS_PARAPHRASE.matcher(clause);
     if (steps.matches()) {
       String tail = steps.group("tail");
       if (steps.group("operation").equals("averaged") && tail.startsWith(" per day")) {
         tail = tail.substring(" per day".length());
       }
-      var context = tail;
-      return findMetric(evidence, "steps")
-          .filter(metric -> matchesReading(steps.group("operation"), steps.group("value"),
-              steps.group("unit"), evidence.aggregation(), metric))
-          .map(metric -> claim(metric, context));
+      return Optional.of(claim("steps", steps, tail));
     }
+    var missing = NO_READING.matcher(clause);
     if (missing.matches()) {
-      return findMetric(evidence, missing.group("label")).filter(metric -> metric.value() == null)
-          .map(metric -> claim(metric, missing.group("tail") == null ? "" : missing.group("tail")));
+      var tail = missing.group("tail");
+      var coverage = tail == null ? "" : tail.replaceFirst("^,? with ", "");
+      return Optional.of(new Claim(missing.group("label"), null, null, null, false, "", coverage));
     }
     return Optional.empty();
   }
@@ -152,15 +159,18 @@ public class ExplanationEvaluator {
     }).findFirst();
   }
 
-  private static boolean matchesReading(String operation, String number, String unit,
-      Aggregation aggregation, MetricValue metric) {
-    String canonicalUnit = switch (unit) {
+  private static Failure validateReading(Claim claim, Aggregation aggregation, MetricValue metric) {
+    if (claim.value() == null) {
+      return metric.value() == null ? Failure.NONE : Failure.WRONG_VALUE;
+    }
+    String canonicalUnit = switch (claim.unit()) {
       case "step" -> "steps";
       case "beats per minute" -> "bpm";
       case "kilocalories" -> "kcal";
       case "hour" -> "hours";
-      default -> unit;
+      default -> claim.unit();
     };
+    String operation = claim.operation();
     boolean matchingOperation = switch (aggregation) {
       case AVG -> operation.equals("average") || operation.equals("averaged");
       case MIN -> operation.equals("minimum");
@@ -169,17 +179,32 @@ public class ExplanationEvaluator {
           ? operation.equals("total") || operation.equals("recorded a total of")
           : operation.equals("partial total") || operation.equals("recorded a partial total of");
     };
-    return matchingOperation && metric.unit().equals(canonicalUnit) && metric.value() != null
-        && metric.value().compareTo(new BigDecimal(number.replace(",", ""))) == 0;
+    if (!matchingOperation) {
+      return Failure.WRONG_CALCULATION;
+    }
+    if (!metric.unit().equals(canonicalUnit)) {
+      return Failure.WRONG_UNIT;
+    }
+    var exact = metric.value();
+    if (exact == null) {
+      return Failure.WRONG_VALUE;
+    }
+    if (exact.compareTo(claim.value()) == 0) {
+      return Failure.NONE;
+    }
+    var kind = Metric.fromField(metric.metric()).orElseThrow();
+    return claim.approximate() && MetricDisplay.value(kind, aggregation, exact).compareTo(claim.value()) == 0
+        ? Failure.NONE : Failure.WRONG_VALUE;
   }
 
-  private static Claim claim(MetricValue metric, String tail) {
+  private static Claim claim(String label, Matcher reading, String tail) {
     String remainder = tail.strip();
-    if (remainder.startsWith("with ")) {
-      return new Claim(metric, "", remainder.substring("with ".length()));
-    }
-    var context = remainder.split(",? with ", 2);
-    return new Claim(metric, context[0], context.length == 2 ? context[1] : "");
+    var context = remainder.startsWith("with ")
+        ? new String[] {"", remainder.substring("with ".length())}
+        : remainder.split(",? with ", 2);
+    return new Claim(label, reading.group("operation"),
+        new BigDecimal(reading.group("value").replace(",", "")), reading.group("unit"),
+        reading.group("approx") != null, context[0], context.length == 2 ? context[1] : "");
   }
 
   private static boolean matchesPeriod(String phrase, DateRange expected, LocalDate referenceDate) {
@@ -215,17 +240,17 @@ public class ExplanationEvaluator {
     }
     var coverage = COVERAGE.matcher(clause);
     return coverage.matches()
-        && countMatches(coverage.group("observed"), expected.daysWithData())
+        && (expected.daysWithData() == expected.eligibleDays()
+            || !" with numeric data".equals(coverage.group("basis")))
+        && countMatches(coverage.group("observed"), expected.eligibleDays())
         && countMatches(coverage.group("expected"), expected.expectedDays())
         && matchesBreakdown(coverage.group("breakdown"), expected);
   }
 
   private static boolean matchesBreakdown(String breakdown, DataCoverage coverage) {
-    if (breakdown == null) {
-      return true;
-    }
+
     var categories = new HashSet<String>();
-    for (String detail : breakdown.split(", ", -1)) {
+    for (String detail : breakdown == null ? new String[0] : breakdown.split(", ", -1)) {
       var count = COVERAGE_DETAIL.matcher(detail);
       if (!count.matches() || !categories.add(count.group(2))) {
         return false;
@@ -235,14 +260,19 @@ public class ExplanationEvaluator {
         case "absent field" -> coverage.missingMetricDays();
         case "null reading" -> coverage.nullMetricDays();
         case "invalid reading" -> coverage.invalidTypeDays();
-        case "recorded zero" -> coverage.zeroDays();
+        case "recorded zero" -> coverage.zeroDays() - coverage.unconfirmedZeroDays();
+        case "unconfirmed zero-duration reading" -> coverage.unconfirmedZeroDays();
+        case "negative duration" -> coverage.invalidValueDays();
         default -> throw new IllegalStateException("Unrecognized coverage category");
       };
-      if (!countMatches(count.group(1), expected)) {
+      boolean exclusion = count.group(2).equals("unconfirmed zero-duration reading")
+          || count.group(2).equals("negative duration");
+      if (!countMatches(count.group(1), expected) || exclusion != detail.endsWith(" excluded")) {
         return false;
       }
     }
-    return true;
+    return (coverage.unconfirmedZeroDays() == 0 || categories.contains("unconfirmed zero-duration reading"))
+        && (coverage.invalidValueDays() == 0 || categories.contains("negative duration"));
   }
 
   private static boolean countMatches(String number, long expected) {
@@ -251,8 +281,8 @@ public class ExplanationEvaluator {
             && DAY_COUNTS.get((int) expected).equals(number));
   }
 
-  private static Assessment improve(String feedback) {
-    return new Assessment(Evaluation.NEEDS_IMPROVEMENT, feedback);
+  private static Assessment improve(Failure failure) {
+    return new Assessment(Evaluation.NEEDS_IMPROVEMENT, failure);
   }
 
   public enum Evaluation {
@@ -261,7 +291,33 @@ public class ExplanationEvaluator {
     FAIL
   }
 
-  public record Assessment(Evaluation evaluation, String feedback) {}
+  public enum Failure {
+    NONE(""),
+    UNEXPECTED_TOOL_CALL("Unexpected tool call."),
+    INCOMPLETE_TEXT("Return a complete explanation with readings, period and coverage."),
+    UNRECOGNIZED_CLAIM("Use only supported metric statements and remove unsupported claims."),
+    UNREQUESTED_METRIC("Report only the metrics in the verified evidence."),
+    DUPLICATE_METRIC("Report each requested metric once."),
+    WRONG_VALUE("Use the verified value or its permitted rounding marked as approximate."),
+    WRONG_UNIT("Use the verified unit for each metric."),
+    WRONG_CALCULATION("Use the verified calculation and label incomplete totals as partial."),
+    WRONG_COVERAGE("Use the eligible and expected day counts and report the sleep exclusions."),
+    WRONG_PERIOD("Use the verified inclusive period."),
+    MISSING_FACTS("Include the verified period and a reading and coverage for every metric.");
 
-  private record Claim(MetricValue metric, String period, String coverage) {}
+    private final String feedback;
+
+    Failure(String feedback) {
+      this.feedback = feedback;
+    }
+  }
+
+  public record Assessment(Evaluation evaluation, Failure failure) {
+    public String feedback() {
+      return failure.feedback;
+    }
+  }
+
+  private record Claim(String label, String operation, BigDecimal value, String unit,
+                       boolean approximate, String period, String coverage) {}
 }

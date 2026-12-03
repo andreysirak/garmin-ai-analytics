@@ -39,7 +39,7 @@ class ChainWorkflowRefinementIT {
   private static final String COMPLETE = INCOMPLETE.replace("\"2026-11-09\"}",
       "\"2026-11-09\",\"endDate\":\"2026-11-15\"}");
   private static final String VERIFIED = "Total for daily step count: 300 steps. "
-      + "Coverage: 7 of 7 days with numeric data.\n"
+      + "Coverage: 7 of 7 days.\n"
       + "Period: 2026-11-09 through 2026-11-15 (inclusive).";
 
   private static final String PARAPHRASED_TOTAL = "You recorded a total of 300 steps last week, "
@@ -68,7 +68,7 @@ class ChainWorkflowRefinementIT {
       assertThat(verifiedExplanation(prompt)).isEqualTo(VERIFIED);
       if (instructions.contains("Explanation evaluation feedback:")) {
         events.add("revise");
-        assertThat(instructions).contains("Remove unsupported claims")
+        assertThat(instructions).contains("remove unsupported claims")
             .doesNotContain("Miracle treatment", "900");
         return response(PARAPHRASED_TOTAL);
       }
@@ -175,7 +175,9 @@ class ChainWorkflowRefinementIT {
       return response(bad);
     }));
 
-    assertThat(chat.answer("Total steps last week?").answer()).isEqualTo(VERIFIED);
+    assertThat(chat.answer("Total steps last week?").answer())
+        .isEqualTo("From November 9, 2026 through November 15, 2026:\n"
+            + "The total for daily step count was 300 steps.");
     assertThat(attempts.get()).isEqualTo(2);
     verify(repository).aggregate(any());
   }

@@ -55,8 +55,9 @@ class GarminChatServiceIT {
   @MethodSource("allowedCalculations")
   void executesEveryAllowedCalculationAndReturnsEvidenceDates(Metric metric, Aggregation operation)
       throws IOException {
+    String recorded = metric == Metric.SLEEPING_SECONDS ? "6" : "0";
     when(repository.aggregate(any())).thenAnswer(call ->
-        List.of(ChatTestSupport.result(call.getArgument(0), "0")));
+        List.of(ChatTestSupport.result(call.getArgument(0), recorded)));
     var arguments = WEEK.replace("totalSteps", metric.field()).replace("SUM", operation.name());
     var chat = service(repository, ChatTestSupport.model(arguments, prompt -> {
       assertThat(prompt.getInstructions()).hasSize(3);
@@ -66,12 +67,12 @@ class GarminChatServiceIT {
       assertThat(evidence.at("/dateRange/startDate").asText()).isEqualTo("2026-11-09");
       assertThat(evidence.at("/metrics/0/metric").asText()).isEqualTo(metric.field());
       assertThat(evidence.at("/metrics/0/unit").asText()).isEqualTo(metric.unit());
-      assertThat(evidence.at("/metrics/0/value").intValue()).isZero();
-      assertThat(evidence.at("/metrics/0/coverage/zeroDays").intValue()).isEqualTo(7);
+      assertThat(evidence.at("/metrics/0/value").asText()).isEqualTo(recorded);
+      assertThat(evidence.at("/metrics/0/coverage/zeroDays").intValue()).isEqualTo(recorded.equals("0") ? 7 : 0);
       return response("Recorded zero. Misleading text date: 2099-01-01.");
     }));
     var answer = chat.answer("Synthetic question");
-    assertThat(answer.answer()).contains("0 " + metric.unit(), "7 of 7", "2026-11-09")
+    assertThat(answer.answer()).contains(recorded + " " + metric.unit(), "7 of 7", "November 9, 2026")
         .doesNotContain("2099-01-01");
     assertThat(answer.startDate()).isEqualTo("2026-11-09");
     assertThat(answer.endDate()).isEqualTo("2026-11-15");

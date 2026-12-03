@@ -36,9 +36,11 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -109,10 +111,38 @@ public final class ChatTestSupport {
       QueryEvidence evidence = JSON.readerFor(QueryEvidence.class)
           .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
           .readValue(toolEvidence(prompt));
-      return new ChatCompletion().fallback(evidence).answer();
+      return verifiedExplanation(evidence);
     } catch (IOException failure) {
       throw new AssertionError("Missing verified evidence", failure);
     }
+  }
+
+  public static String verifiedExplanation(QueryEvidence evidence) {
+    return evidence.metrics().stream().map(metric -> {
+      var coverage = metric.coverage();
+      var name = QueryIntent.Metric.fromField(metric.metric()).orElseThrow().meaning();
+      var operation = switch (evidence.aggregation()) {
+        case SUM -> coverage.complete() ? "Total" : "Partial total";
+        case AVG -> "Average";
+        case MIN -> "Minimum";
+        case MAX -> "Maximum";
+      };
+      var reading = metric.value() == null ? "No eligible readings for " + name
+          : operation + " for " + name + ": " + metric.value().stripTrailingZeros().toPlainString()
+              + " " + metric.unit();
+      var exclusions = new ArrayList<String>();
+      if (coverage.unconfirmedZeroDays() > 0) {
+        exclusions.add(coverage.unconfirmedZeroDays() + " unconfirmed zero-duration readings excluded");
+      }
+      if (coverage.invalidValueDays() > 0) {
+        exclusions.add(coverage.invalidValueDays() + " negative durations excluded");
+      }
+      return reading + ". Coverage: " + coverage.eligibleDays() + " of "
+          + coverage.expectedDays() + " days"
+          + (exclusions.isEmpty() ? "" : " (" + String.join(", ", exclusions) + ")") + ".";
+    }).collect(Collectors.joining("\n", "", "\nPeriod: "
+        + evidence.dateRange().startDate() + " through " + evidence.dateRange().endDate()
+        + " (inclusive)."));
   }
 
   public static ChatModel model(String arguments, Function<Prompt, ChatResponse> answer) {

@@ -19,13 +19,8 @@ import org.springframework.stereotype.Component;
 public class GarminChatPromptFactory {
 
   private static final String EXPLANATION_GUIDANCE = """
-      Report each requested metric with its calculation, exact value and unit, or say it has no
-      numeric readings. State the number of days with data out of the expected days for each metric.
-      Label incomplete totals as partial. State the verified period using ISO dates or its exact
-      relative name. Use short factual sentences. Avoid introductions, advice and inferences.
-      For example, say “Your average resting heart rate was [value] bpm [period], with data
-      available for [observed] of [expected] days.” Replace the placeholders with evidence.
-      For steps averages, “You averaged [value] steps per day [period]” also works.
+      Use short factual statements. Put each metric and its coverage together, and give
+      the verified period once. Avoid introductions, advice, and inferences.
       """;
 
   private final GarminChatProperties garminChatProperties;

@@ -16,12 +16,18 @@ WITH expected_dates AS (
                 THEN CAST(reading #>> '{}' AS numeric)
            END AS numeric_value
     FROM readings
+), eligible_readings AS (
+    SELECT *,
+           CASE WHEN NOT :requiresPositiveReading OR numeric_value > 0
+                THEN numeric_value
+           END AS eligible_value
+    FROM numeric_readings
 )
 SELECT CASE CAST(:aggregation AS text)
-           WHEN 'SUM' THEN sum(numeric_value)
-           WHEN 'AVG' THEN avg(numeric_value)
-           WHEN 'MIN' THEN min(numeric_value)
-           WHEN 'MAX' THEN max(numeric_value)
+           WHEN 'SUM' THEN sum(eligible_value)
+           WHEN 'AVG' THEN avg(eligible_value)
+           WHEN 'MIN' THEN min(eligible_value)
+           WHEN 'MAX' THEN max(eligible_value)
        END / CAST(:divisor AS numeric) AS value,
        count(*) AS expected_days,
        count(*) FILTER (WHERE NOT has_summary) AS missing_summary_days,
@@ -30,5 +36,9 @@ SELECT CASE CAST(:aggregation AS text)
        count(*) FILTER (WHERE has_summary AND jsonb_typeof(reading) NOT IN ('number', 'null'))
            AS invalid_type_days,
        count(numeric_value) AS days_with_data,
-       count(*) FILTER (WHERE numeric_value = 0) AS zero_days
-FROM numeric_readings;
+       count(*) FILTER (WHERE numeric_value = 0) AS zero_days,
+       count(*) FILTER (WHERE :requiresPositiveReading AND numeric_value = 0)
+           AS unconfirmed_zero_days,
+       count(*) FILTER (WHERE :requiresPositiveReading AND numeric_value < 0)
+           AS invalid_value_days
+FROM eligible_readings;

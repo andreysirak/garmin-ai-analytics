@@ -2,7 +2,7 @@
 
 Back to the [start guide](README.md). Executable definitions are in
 [cases.json](src/main/resources/dataset/v1/cases.json); this document explains their intent in human terms.
-There are **23 cases: 8 routing regressions, 12 explanation regressions and 3
+There are **24 cases: 8 routing regressions, 13 explanation regressions and 3
 reserved routing cases**. Each runs three times by default. The catalogue covers
 current capabilities, not features we hope to support later.
 

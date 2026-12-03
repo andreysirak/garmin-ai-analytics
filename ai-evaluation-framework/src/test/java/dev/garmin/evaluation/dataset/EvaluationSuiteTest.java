@@ -15,12 +15,12 @@ class EvaluationSuiteTest {
     @Test
     void preservesAllIdsAndSplits() throws Exception {
         var suite = EvaluationSuite.load();
-        var expected = Stream.of(ids("ROUTE", 6), ids("LIMIT", 2), ids("HOLDOUT", 3), ids("ANSWER", 12))
+        var expected = Stream.of(ids("ROUTE", 6), ids("LIMIT", 2), ids("HOLDOUT", 3), ids("ANSWER", 13))
                 .flatMap(stream -> stream).toList();
         assertEquals(expected, suite.cases().stream().map(c -> c.get("id").asText()).toList());
-        assertEquals(20, suite.select("regression", "all").size());
+        assertEquals(21, suite.select("regression", "all").size());
         assertEquals(8, suite.select("regression", "routing").size());
-        assertEquals(12, suite.select("regression", "explanation").size());
+        assertEquals(13, suite.select("regression", "explanation").size());
         assertEquals(3, suite.select("holdout", "all").size());
         assertThrows(IllegalArgumentException.class, () -> suite.select("holdout", "explanation"));
     }
@@ -48,6 +48,18 @@ class EvaluationSuiteTest {
         wrong.put("expected_value", 3000);
         ((ObjectNode) wrong.at("/observations/0")).put("value", false);
         assertThrows(IllegalArgumentException.class, () -> metric(wrong, suite));
+    }
+
+    @Test
+    void derivesEligibleSleepEvidenceWithoutCountingUnconfirmedZerosInTheAverage() throws Exception {
+        var suite = EvaluationSuite.load();
+        var scenario = suite.select("regression", "explanation").getLast();
+        var metric = metric(scenario, suite);
+        assertEquals(0, metric.get("value").decimalValue().compareTo(new BigDecimal("8.0325")));
+        assertEquals(7, metric.at("/coverage/daysWithData").asInt());
+        assertEquals(4, metric.at("/coverage/eligibleDays").asInt());
+        assertEquals(3, metric.at("/coverage/unconfirmedZeroDays").asInt());
+        assertFalse(metric.at("/coverage/complete").asBoolean());
     }
 
     @Test

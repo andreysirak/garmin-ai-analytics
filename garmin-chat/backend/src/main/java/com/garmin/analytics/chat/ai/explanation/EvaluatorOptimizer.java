@@ -50,8 +50,8 @@ public class EvaluatorOptimizer {
     executionContext.check();
     var assessment = explanationEvaluator.evaluate(candidate, evidence, referenceDate);
     executionContext.check();
-    log.info("chat_explanation_evaluation attempt={} outcome={} feedback={}",
-        attempt, assessment.evaluation(), assessment.feedback());
+    log.info("chat_explanation_evaluation attempt={} outcome={} failure={} feedback={}",
+        attempt, assessment.evaluation(), assessment.failure(), assessment.feedback());
     return assessment;
   }
 

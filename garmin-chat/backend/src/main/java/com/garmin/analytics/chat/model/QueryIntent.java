@@ -90,6 +90,11 @@ public record QueryIntent(
       return divisor;
     }
 
+    /** Daily-summary sleep-duration calculations require strictly positive readings. */
+    public boolean requiresPositiveReading() {
+      return this == SLEEPING_SECONDS;
+    }
+
     public boolean supports(Aggregation aggregation) {
       return aggregations.contains(aggregation);
     }

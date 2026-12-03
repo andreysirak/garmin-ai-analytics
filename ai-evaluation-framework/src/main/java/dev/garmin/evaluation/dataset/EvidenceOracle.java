@@ -33,6 +33,12 @@ public final class EvidenceOracle {
                 throw new IllegalArgumentException("Unknown synthetic observation category");
             }
         }
+        String field = Json.text(scenario, "metric");
+        boolean sleep = field.equals("sleepingSeconds");
+        var eligible = sleep ? readings.stream().filter(value -> value.signum() > 0).toList()
+                : readings;
+        int zeros = (int) readings.stream().filter(value -> value.signum() == 0).count();
+        int negativeSleep = sleep ? readings.size() - eligible.size() - zeros : 0;
         String operation = Json.text(scenario, "aggregation");
         if (!List.of("SUM", "AVG", "MIN", "MAX").contains(operation)) {
             throw new IllegalArgumentException("Unsupported fixture operation");
@@ -43,19 +49,19 @@ public final class EvidenceOracle {
             throw new IllegalArgumentException("Fixture divisor must be positive");
         }
         var expected = scenario.required("expected_value");
-        var metric = Json.object().put("metric", Json.text(scenario, "metric"));
-        if (readings.isEmpty() && expected.isNull()) {
+        var metric = Json.object().put("metric", field);
+        if (eligible.isEmpty() && expected.isNull()) {
             metric.putNull("value");
-        } else if (!readings.isEmpty() && !expected.isNull()) {
+        } else if (!eligible.isEmpty() && !expected.isNull()) {
             var value = decimal(expected);
             // Verify equality by multiplying back, avoiding rounding or repeating decimals.
             var scaled = value.multiply(divisor);
-            var total = readings.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+            var total = eligible.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
             boolean matches = switch (operation) {
                 case "SUM" -> scaled.compareTo(total) == 0;
-                case "AVG" -> scaled.multiply(BigDecimal.valueOf(readings.size())).compareTo(total) == 0;
-                case "MIN" -> scaled.compareTo(readings.stream().min(Comparator.naturalOrder()).orElseThrow()) == 0;
-                case "MAX" -> scaled.compareTo(readings.stream().max(Comparator.naturalOrder()).orElseThrow()) == 0;
+                case "AVG" -> scaled.multiply(BigDecimal.valueOf(eligible.size())).compareTo(total) == 0;
+                case "MIN" -> scaled.compareTo(eligible.stream().min(Comparator.naturalOrder()).orElseThrow()) == 0;
+                case "MAX" -> scaled.compareTo(eligible.stream().max(Comparator.naturalOrder()).orElseThrow()) == 0;
                 default -> throw new IllegalStateException("Unknown calculation");
             };
             if (!matches) {
@@ -67,11 +73,14 @@ public final class EvidenceOracle {
         }
         int missingSummaries = coverage.get("missingSummaryDays").intValue();
         coverage.put("daysWithData", readings.size())
-                .put("zeroDays", readings.stream().filter(value -> value.signum() == 0).count())
+                .put("zeroDays", zeros)
+                .put("unconfirmedZeroDays", sleep ? zeros : 0)
+                .put("invalidValueDays", negativeSleep)
+                .put("eligibleDays", eligible.size())
                 .put("summaryDays", 7 - missingSummaries)
                 .put("missingDays", missingSummaries + coverage.get("missingMetricDays").intValue()
                         + coverage.get("nullMetricDays").intValue())
-                .put("complete", readings.size() == 7);
+                .put("complete", eligible.size() == 7);
         metric.put("unit", Json.text(scenario, "unit")).set("coverage", coverage);
         var evidence = Json.object().put("aggregation", operation);
         evidence.set("dateRange", protocol.required("evidence_range"));

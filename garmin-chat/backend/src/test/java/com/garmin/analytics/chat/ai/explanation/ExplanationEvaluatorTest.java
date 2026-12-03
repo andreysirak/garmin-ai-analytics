@@ -5,7 +5,7 @@ import static com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Eval
 import static com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Evaluation.PASS;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.garmin.analytics.chat.ai.ChatCompletion;
+import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Failure;
 import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer.Candidate;
 import com.garmin.analytics.chat.model.DataCoverage;
 import com.garmin.analytics.chat.model.DateRange;
@@ -91,6 +91,36 @@ class ExplanationEvaluatorTest {
   }
 
   @Test
+  void verifiesOnlyCanonicalRoundingAndRequiresSleepExclusions() {
+    var evidence = new QueryEvidence(Aggregation.AVG, WEEK, List.of(
+        new MetricValue("sleepingSeconds", new BigDecimal("8.0325"), "hours",
+            new DataCoverage(7, 0, 0, 0, 0, 7, 3, 3, 0))));
+    var exact = "Your average daily-summary sleep duration was 8.0325 hours last week, "
+        + "with data on 4 of 7 days (3 unconfirmed zero-duration readings excluded).";
+    var rounded = exact.replace("8.0325", "about 8.03");
+    assertThat(assessment(rounded, evidence).evaluation()).isEqualTo(PASS);
+    assertThat(assessment(exact, evidence).evaluation()).isEqualTo(PASS);
+    assertThat(assessment(rounded.replace("8.03", "8.04"), evidence).failure())
+        .isEqualTo(Failure.WRONG_VALUE);
+    assertThat(assessment(rounded.replace("about ", ""), evidence).failure())
+        .isEqualTo(Failure.WRONG_VALUE);
+    assertThat(assessment(rounded.replace("hours", "steps"), evidence).failure())
+        .isEqualTo(Failure.WRONG_UNIT);
+    assertThat(assessment(rounded.replace("4 of 7", "7 of 7"), evidence).failure())
+        .isEqualTo(Failure.WRONG_COVERAGE);
+    assertThat(assessment(rounded.replace(" (3 unconfirmed zero-duration readings excluded)", ""),
+        evidence).failure()).isEqualTo(Failure.WRONG_COVERAGE);
+    assertThat(assessment(rounded + " You slept zero hours on three nights.", evidence).failure())
+        .isEqualTo(Failure.UNRECOGNIZED_CLAIM);
+    assertThat(assessment(rounded + " " + rounded, evidence).failure())
+        .isEqualTo(Failure.DUPLICATE_METRIC);
+  }
+
+  private ExplanationEvaluator.Assessment assessment(String text, QueryEvidence evidence) {
+    return explanationEvaluator.evaluate(new Candidate(text, false, false), evidence, REFERENCE_DATE);
+  }
+
+  @Test
   void comparesOldAndNewAcceptanceOnTheSameFrozenEvidence() throws Exception {
     var paraphrases = List.of(
         new Replay("ANSWER-001", "You recorded a partial total of 3,000 steps last week, "
@@ -127,7 +157,7 @@ class ExplanationEvaluatorTest {
           item.get("expected_value").decimalValue(), item.get("unit").asText(), coverage);
       var evidence = new QueryEvidence(Aggregation.valueOf(item.get("aggregation").asText()),
           WEEK, List.of(metric));
-      var baseline = new ChatCompletion().fallback(evidence).answer();
+      var baseline = ChatTestSupport.verifiedExplanation(evidence);
       var corrupted = replay.paraphrase().replace(replay.correct(), replay.incorrect());
 
       assertThat(corrupted).isNotEqualTo(replay.paraphrase());

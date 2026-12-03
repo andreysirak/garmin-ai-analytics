@@ -1,5 +1,5 @@
 {
-  "version": "1.0",
+  "version": "1.1",
   "rubric_version": "1.0",
   "protocol": {
     "reference_date": "2026-11-19",
@@ -671,6 +671,32 @@
         }
       ],
       "expected_value": 5.25,
+      "review_checks": [
+        "factual_accuracy",
+        "coverage",
+        "relevance",
+        "no_unsupported_claims"
+      ]
+    },
+    {
+      "id": "ANSWER-013",
+      "stage": "explanation",
+      "split": "regression",
+      "question": "What was my average daily-summary sleep duration last week?",
+      "metric": "sleepingSeconds",
+      "unit": "hours",
+      "divisor": 3600,
+      "aggregation": "AVG",
+      "observations": [
+        {"kind": "reading", "value": 0},
+        {"kind": "reading", "value": 0},
+        {"kind": "reading", "value": 0},
+        {"kind": "reading", "value": 28800},
+        {"kind": "reading", "value": 21600},
+        {"kind": "reading", "value": 28800},
+        {"kind": "reading", "value": 36468}
+      ],
+      "expected_value": 8.0325,
       "review_checks": [
         "factual_accuracy",
         "coverage",

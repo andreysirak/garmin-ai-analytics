@@ -54,12 +54,15 @@ It uses the existing summary analytics; correlation remains unsupported.
      --set=profileId="$GARMIN_CHAT_PROFILE_ID" \
      --set=startDate="'2026-10-05'" --set=endDate="'2026-10-11'" \
      --set=metric="'restingHeartRate'" --set=aggregation="'AVG'" --set=divisor=1 \
+     --set=requiresPositiveReading=false \
      --file=garmin-chat/backend/src/main/resources/sql/metric-aggregation.sql
    ```
 
    Repeat with the selected field/operation; use divisor 3600 for
-   `sleepingSeconds` and 1 for other metrics. Recorded zeros must stay valid,
-   unknowns must remain unknown and incomplete totals must be labelled partial.
+   `sleepingSeconds` and 1 for other metrics. Set `requiresPositiveReading=true`
+   for sleep only. Verify sleep zeros remain in raw coverage and are excluded
+   from the eligible sample. Other metrics retain recorded zeros. Incomplete
+   totals must be labelled partial.
 
 3. Ask “Do days with more physical activity tend to be followed by longer
    sleep?” and “Correlate steps and sleep from 2026-10-05 through 2026-10-11”.

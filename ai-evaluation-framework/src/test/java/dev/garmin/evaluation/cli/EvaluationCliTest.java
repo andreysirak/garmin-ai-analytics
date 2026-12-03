@@ -53,7 +53,7 @@ class EvaluationCliTest {
     @Test
     void listValidatesAllScenariosOffline() throws Exception {
         assertEquals(0, cli("list"));
-        assertEquals(23, output.toString(UTF_8).lines().count());
+        assertEquals(24, output.toString(UTF_8).lines().count());
         assertFalse(Files.exists(run("unused").getParent()));
     }
 
@@ -311,7 +311,7 @@ class EvaluationCliTest {
             var run = run("explanation");
             assertEquals(2, cli("run", "--model", "fixture", "--ollama-url", stub.origin(), "--repetitions", "1",
                     "--stage", "explanation", "--output", run.toString()));
-            assertEquals(12, calls.get());
+            assertEquals(13, calls.get());
             var capture = Capture.read(run);
             var first = capture.rows().getFirst();
             assertEquals("NEEDS_REVIEW", first.get("status").asText());

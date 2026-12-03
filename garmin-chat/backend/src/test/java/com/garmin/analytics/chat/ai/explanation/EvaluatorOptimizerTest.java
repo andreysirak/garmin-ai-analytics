@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer.Candidate;
 import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Assessment;
 import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Evaluation;
+import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator.Failure;
 import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
 import com.garmin.analytics.chat.support.ChatTestSupport.AggregationLoader;
@@ -45,7 +46,7 @@ class EvaluatorOptimizerTest {
         interrupted.countDown();
         Thread.currentThread().interrupt();
       }
-      return new Assessment(Evaluation.PASS, "");
+      return new Assessment(Evaluation.PASS, Failure.NONE);
     });
 
     assertThatThrownBy(() -> evaluate(Duration.ofSeconds(2)))

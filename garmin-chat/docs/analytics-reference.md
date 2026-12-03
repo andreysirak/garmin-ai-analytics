@@ -60,11 +60,17 @@ Each expected calendar day belongs to exactly one category. `expectedDays` is
 the inclusive date count; `summaryDays = expectedDays - missingSummaryDays`.
 `missingDays = missingSummaryDays + missingMetricDays + nullMetricDays`, excluding
 invalid types. Consequently `expectedDays = daysWithData + missingDays + invalidTypeDays`.
-`zeroDays` is a subset of `daysWithData`, not another category. Aggregates use
-numeric readings only; all-unavailable values stay null, including SUM. AVG
-divides by numeric readings, not expected days. `complete()` is true only when
-every expected day has a numeric reading. Partial totals must be labelled
-incomplete in the final answer. No missing reading is replaced with zero.
+`zeroDays` is a subset of `daysWithData`. For daily-summary sleep duration, the
+provisional policy counts numeric zeros in `unconfirmedZeroDays` and negative
+durations in `invalidValueDays`. Both are excluded from sleep calculations and
+remain present in the raw payload and numeric counts. Positive durations are
+eligible daily-summary readings. Overnight sleep confirmation requires different
+evidence. Other metrics continue to include numeric zeros.
+
+`eligibleDays = daysWithData - unconfirmedZeroDays - invalidValueDays`.
+AVG uses the eligible sample size. Every aggregation returns null if no
+eligible readings exist. `complete()` requires an eligible reading for every
+expected day. Incomplete sums are labelled partial.
 
 ### PostgreSQL aggregation
 
@@ -76,8 +82,8 @@ also rejects reversed or oversized ranges before JDBC.
 
 One [fixed SQL template](../backend/src/main/resources/sql/metric-aggregation.sql)
 runs per metric in a short read-only, repeatable-read transaction. Profile,
-inclusive dates, catalog field key, allowed operation and conversion divisor
-are bound parameters; SQL text never comes from the model. Expected calendar
+inclusive dates, catalog field key, allowed operation, conversion divisor and
+positive-reading policy are bound parameters; SQL text never comes from the model. Expected calendar
 dates are left-joined to staging so completely absent summaries remain visible.
 Only JSON numbers are cast, and PostgreSQL performs SUM/AVG/MIN/MAX before
 dividing sleep seconds by 3600. Decimal precision is retained without Java
@@ -128,9 +134,10 @@ The payload below uses synthetic values.
   "aggregation": "AVG",
   "dateRange": {"startDate": "2024-02-26", "endDate": "2024-03-03"},
   "metrics": [{
-    "metric": "sleepingSeconds", "value": 1.5, "unit": "hours",
+    "metric": "sleepingSeconds", "value": 2.25, "unit": "hours",
     "coverage": {
       "expectedDays": 7, "summaryDays": 6, "daysWithData": 3, "zeroDays": 1,
+      "eligibleDays": 2, "unconfirmedZeroDays": 1, "invalidValueDays": 0,
       "missingSummaryDays": 1, "missingMetricDays": 1, "nullMetricDays": 1,
       "invalidTypeDays": 1, "missingDays": 3, "complete": false
     }
@@ -140,17 +147,18 @@ The payload below uses synthetic values.
 
 The explanation prompt contains the original question and the complete
 verified evidence JSON. The evaluator accepts supported factual paraphrases.
-It parses readings and calculation names, checks units and decimal values,
+It parses readings and calculation names, checks units and exact or canonically rounded decimal values,
 resolves the period against the same request reference date, and verifies
 coverage for each metric. It also checks any stated missing or invalid data
-counts. An incomplete total must be labeled partial. A candidate with an
+counts and requires sleep exclusions to be disclosed. Rounded claims must be
+marked as approximate. An incomplete total must be labeled partial. A candidate with an
 extra claim or an omitted fact receives feedback and at most one revision.
 If verification still fails, the application returns a deterministic
 summary. Tool calls end the request with the existing controlled response.
 The checker accepts a limited set of English phrasings. It may reject valid
 wording outside those forms.
 
-A request with no numeric readings returns the existing no-data message
+A request with no eligible readings returns a no-data response
 and selected dates without an explanation turn.
 
 Before each inference turn, `PromptBudget` estimates one token per UTF-8 byte

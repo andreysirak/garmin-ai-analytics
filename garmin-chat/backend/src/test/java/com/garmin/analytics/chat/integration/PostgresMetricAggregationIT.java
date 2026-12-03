@@ -19,6 +19,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.core.io.ByteArrayResource;
@@ -74,15 +76,16 @@ class PostgresMetricAggregationIT {
       "RESTING_HEART_RATE, MIN, 0", "RESTING_HEART_RATE, MAX, 60",
       "ACTIVE_KILOCALORIES, SUM, 300.75", "ACTIVE_KILOCALORIES, AVG, 100.25",
       "ACTIVE_KILOCALORIES, MIN, 0", "ACTIVE_KILOCALORIES, MAX, 200.25",
-      "SLEEPING_SECONDS, SUM, 4.5", "SLEEPING_SECONDS, AVG, 1.5",
-      "SLEEPING_SECONDS, MIN, 0", "SLEEPING_SECONDS, MAX, 3"
+      "SLEEPING_SECONDS, SUM, 4.5", "SLEEPING_SECONDS, AVG, 2.25",
+      "SLEEPING_SECONDS, MIN, 1.5", "SLEEPING_SECONDS, MAX, 3"
   })
   void calculatesAllApprovedOperationsAndDisjointCoverage(
       Metric metric, Aggregation operation, BigDecimal expected) throws Exception {
     var result = mixedFixture().aggregate(query(metric, operation, WEEK)).getFirst();
 
     assertThat(result.value()).isEqualByComparingTo(expected);
-    assertThat(result.coverage()).isEqualTo(new DataCoverage(7, 1, 1, 1, 1, 3, 1));
+    assertThat(result.coverage()).isEqualTo(new DataCoverage(7, 1, 1, 1, 1, 3, 1,
+        metric.requiresPositiveReading() ? 1 : 0, 0));
     assertThat(result.coverage().missingDays()).isEqualTo(3);
     assertThat(result.coverage().complete()).isFalse();
     assertThat(result.unit()).isEqualTo(metric.unit());
@@ -108,13 +111,20 @@ class PostgresMetricAggregationIT {
 
   @ParameterizedTest
   @EnumSource(Aggregation.class)
-  void aRecordedZeroIsACompleteNumericReading(Aggregation operation) throws Exception {
+  void onlySleepExcludesARecordedZero(Aggregation operation) throws Exception {
     var repository = synthetic(row(123, "2024-02-29", measurements("0")));
     var day = new DateRange(LocalDate.of(2024, 2, 29), LocalDate.of(2024, 2, 29));
-    var result = repository.aggregate(query(Metric.SLEEPING_SECONDS, operation, day)).getFirst();
-    assertThat(result.value()).isEqualByComparingTo(BigDecimal.ZERO);
-    assertThat(result.coverage()).isEqualTo(new DataCoverage(1, 0, 0, 0, 0, 1, 1));
-    assertThat(result.coverage().complete()).isTrue();
+    var results = repository.aggregate(new QueryIntent(List.of(Metric.SLEEPING_SECONDS,
+        Metric.TOTAL_STEPS), operation, day));
+    var sleep = results.getFirst();
+    assertThat(sleep.value()).isNull();
+    assertThat(sleep.coverage()).isEqualTo(new DataCoverage(1, 0, 0, 0, 0, 1, 1, 1, 0));
+    assertThat(sleep.coverage().eligibleDays()).isZero();
+    assertThat(sleep.coverage().complete()).isFalse();
+    var steps = results.getLast();
+    assertThat(steps.value()).isEqualByComparingTo(BigDecimal.ZERO);
+    assertThat(steps.coverage()).isEqualTo(new DataCoverage(1, 0, 0, 0, 0, 1, 1));
+    assertThat(steps.coverage().complete()).isTrue();
   }
 
   @Test
@@ -156,6 +166,7 @@ class PostgresMetricAggregationIT {
     assertThat(results.get(0).value()).isEqualByComparingTo("9223372036854775808");
     assertThat(results.get(1).value()).isEqualByComparingTo("1.25");
     assertThat(results.get(2).value()).isEqualByComparingTo("1.5");
+    assertThat(results.get(2).coverage().complete()).isTrue();
   }
 
   @Test
@@ -196,7 +207,9 @@ class PostgresMetricAggregationIT {
                 .readTree(ChatTestSupport.toolEvidence(prompt));
             assertThat(evidence.at("/metrics/0/metric").asText()).isEqualTo("totalSteps");
             assertThat(evidence.at("/metrics/0/value").decimalValue()).isEqualByComparingTo("100");
-            assertThat(evidence.at("/metrics/1/value").decimalValue()).isEqualByComparingTo("1.5");
+            assertThat(evidence.at("/metrics/1/value").decimalValue()).isEqualByComparingTo("2.25");
+            assertThat(evidence.at("/metrics/1/coverage/eligibleDays").asInt()).isEqualTo(2);
+            assertThat(evidence.at("/metrics/1/coverage/unconfirmedZeroDays").asInt()).isOne();
             assertThat(evidence.at("/metrics/1/unit").asText()).isEqualTo("hours");
             assertThat(evidence.at("/metrics/0/coverage/daysWithData").asInt()).isEqualTo(3);
             assertThat(evidence.at("/metrics/0/coverage/invalidTypeDays").asInt()).isEqualTo(1);
@@ -211,7 +224,92 @@ class PostgresMetricAggregationIT {
     var answer = service.answer("Average steps and sleep duration from 2024-02-26 to 2024-03-03?");
     assertThat(answer.startDate()).isEqualTo(WEEK.startDate());
     assertThat(answer.endDate()).isEqualTo(WEEK.endDate());
-    assertThat(answer.answer()).contains("100", "1.5 hours", "3 of 7");
+    assertThat(answer.answer()).contains("100", "2.25 hours", "3 of 7", "2 of 7");
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void replaysSyntheticMixedSleepWeekWithGroundedProseOrFallback(boolean validCandidate)
+      throws Exception {
+    int[] durations = {0, 0, 0, 28800, 21600, 28800, 36468};
+    var rows = new String[durations.length];
+    for (int index = 0; index < durations.length; index++) {
+      rows[index] = row(123, WEEK.startDate().plusDays(index).toString(),
+          "{\"totalSteps\":12001,\"sleepingSeconds\":" + durations[index] + "}");
+    }
+    var selection = ChatTestSupport.arguments("[\"totalSteps\",\"sleepingSeconds\"]", "AVG", """
+        {"type":"EXPLICIT","days":0,"startDate":"2024-02-26","endDate":"2024-03-03"}
+        """);
+    var explanation = "Your average daily step count was 12,001 steps, with data on 7 of 7 days. "
+        + "Your average daily-summary sleep duration was about 8.03 hours, "
+        + "with data on 4 of 7 days (3 unconfirmed zero-duration readings excluded). "
+        + "Period: 2024-02-26 through 2024-03-03.";
+    var attempts = new AtomicInteger();
+    var chat = ChatTestSupport.service(synthetic(rows), prompt -> {
+      if (ChatTestSupport.isIntentRequest(prompt)) {
+        return ChatTestSupport.response(ChatTestSupport.analyze(selection));
+      }
+      try {
+        var evidence = ChatTestSupport.JSON.readTree(ChatTestSupport.toolEvidence(prompt));
+        assertThat(evidence.at("/metrics/1/value").decimalValue()).isEqualByComparingTo("8.0325");
+        var coverage = evidence.at("/metrics/1/coverage");
+        assertThat(coverage.path("daysWithData").asInt()).isEqualTo(7);
+        assertThat(coverage.path("eligibleDays").asInt()).isEqualTo(4);
+        assertThat(coverage.path("unconfirmedZeroDays").asInt()).isEqualTo(3);
+        assertThat(coverage.path("complete").asBoolean()).isFalse();
+      } catch (IOException failure) {
+        throw new AssertionError(failure);
+      }
+      int attempt = attempts.incrementAndGet();
+      if (attempt == 2) {
+        assertThat(prompt.getSystemMessage().getText()).contains("permitted rounding");
+      }
+      return ChatTestSupport.response(validCandidate ? explanation : explanation.replace("8.03", "8.04"));
+    });
+
+    var answer = chat.answer("Average daily steps and sleep from 2024-02-26 to 2024-03-03?");
+    assertThat(answer.startDate()).isEqualTo(WEEK.startDate());
+    assertThat(answer.endDate()).isEqualTo(WEEK.endDate());
+    assertThat(attempts.get()).isEqualTo(validCandidate ? 1 : 2);
+    if (validCandidate) {
+      assertThat(answer.answer()).isEqualTo(explanation);
+    } else {
+      assertThat(answer.answer()).isEqualTo("""
+          From February 26, 2024 through March 3, 2024:
+          Your average daily step count was 12,001 steps.
+          Your average daily-summary sleep duration was about 8.03 hours. Garmin had eligible readings on 4 of 7 days (3 unconfirmed zero-duration readings excluded).""");
+    }
+  }
+
+  @Test
+  void reportsInsufficientSleepWithoutCallingForAnExplanation() throws Exception {
+    var selection = ChatTestSupport.arguments("[\"sleepingSeconds\"]", "SUM", """
+        {"type":"EXPLICIT","days":0,"startDate":"2024-02-26","endDate":"2024-02-28"}
+        """);
+    var repository = synthetic(row(123, "2024-02-26", measurements("0")),
+        row(123, "2024-02-27", measurements("-1")));
+    var chat = ChatTestSupport.service(repository, ChatTestSupport.model(selection, prompt -> {
+      throw new AssertionError("Ineligible sleep must return before explanation");
+    }));
+
+    var answer = chat.answer("Total sleep from 2024-02-26 to 2024-02-28?");
+    assertThat(answer.answer()).contains("no eligible readings", "0 of 3 days",
+        "1 unconfirmed zero-duration reading excluded", "1 negative duration excluded",
+        "1 day without a daily summary").doesNotContain("0 hours", "watch");
+  }
+
+  @Test
+  void labelsSleepSumAsPartialWhenRawCoverageIsComplete() throws Exception {
+    var selection = ChatTestSupport.arguments("[\"sleepingSeconds\"]", "SUM", """
+        {"type":"EXPLICIT","days":0,"startDate":"2024-02-26","endDate":"2024-02-27"}
+        """);
+    var repository = synthetic(row(123, "2024-02-26", measurements("0")),
+        row(123, "2024-02-27", measurements("28800")));
+    var chat = ChatTestSupport.service(repository, ChatTestSupport.model(selection,
+        prompt -> ChatTestSupport.response("Unsupported claim.")));
+
+    assertThat(chat.answer("Total sleep from 2024-02-26 to 2024-02-27?").answer())
+        .contains("partial total", "8 hours", "1 of 2 days", "1 unconfirmed zero-duration reading excluded");
   }
 
   @Test
@@ -254,7 +352,8 @@ class PostgresMetricAggregationIT {
       var expectedCoverage = new DataCoverage(7, 7 - number(direct, "summary_days"),
           number(direct, "missing_metric_days"), number(direct, "null_metric_days"),
           number(direct, "invalid_type_days"), number(direct, "days_with_data"),
-          number(direct, "zero_days"));
+          number(direct, "zero_days"), number(direct, "unconfirmed_zero_days"),
+          number(direct, "invalid_value_days"));
       for (var operation : Aggregation.values()) {
         if (!metric.supports(operation)) {
           continue;

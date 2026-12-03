@@ -4,6 +4,7 @@ import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
 import com.garmin.analytics.chat.model.MetricAggregation;
 import com.garmin.analytics.chat.model.QueryEvidence;
 import com.garmin.analytics.chat.model.QueryIntent;
+import com.garmin.analytics.chat.model.QueryIntent.Metric;
 import java.util.List;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.stereotype.Component;
@@ -38,10 +39,22 @@ public class EvidenceValidator {
           || result.aggregation() != intent.aggregation()
           || !intent.range().equals(result.range()) || !metric.unit().equals(result.unit())
           || result.coverage() == null || result.coverage().expectedDays() != expectedDays
-          || (result.value() == null) != (result.coverage().daysWithData() == 0)) {
+          || !validEligibility(result, metric)) {
         throw new DataRetrievalFailureException(
             "Garmin aggregation results do not match the query");
       }
     }
+  }
+
+  private static boolean validEligibility(MetricAggregation result, Metric metric) {
+    var coverage = result.coverage();
+    if ((result.value() == null) != (coverage.eligibleDays() == 0)) {
+      return false;
+    }
+    if (metric.requiresPositiveReading()) {
+      return coverage.unconfirmedZeroDays() == coverage.zeroDays()
+          && (result.value() == null || result.value().signum() > 0);
+    }
+    return coverage.unconfirmedZeroDays() == 0 && coverage.invalidValueDays() == 0;
   }
 }
