@@ -1,5 +1,6 @@
 package com.garmin.analytics.chat.analytics.garmin;
 
+import com.garmin.analytics.chat.ai.AnalysisStages;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
 import com.garmin.analytics.chat.model.MetricAggregation;
 import com.garmin.analytics.chat.model.QueryEvidence;
@@ -16,6 +17,12 @@ public class EvidenceValidator {
 
   public EvidenceValidator(ChatDiagnostics chatDiagnostics) {
     this.chatDiagnostics = chatDiagnostics;
+  }
+
+  public AnalysisStages.Verified verify(AnalysisStages.Aggregated aggregated) {
+    aggregated.request().execution().check();
+    return new AnalysisStages.Verified(aggregated.request(),
+        verify(aggregated.request().query(), aggregated.readings()));
   }
 
   public QueryEvidence verify(QueryIntent intent, List<MetricAggregation> results) {

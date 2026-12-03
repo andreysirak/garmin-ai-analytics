@@ -1,5 +1,6 @@
 package com.garmin.analytics.chat.ai;
 
+import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer.ReviewedExplanation;
 import com.garmin.analytics.chat.ai.intent.AnalyticalIntent.UnsupportedReason;
 import com.garmin.analytics.chat.ai.intent.IntentOutput.ClarificationTarget;
 import com.garmin.analytics.chat.model.ChatAnswer;
@@ -64,6 +65,13 @@ public class ChatCompletion {
 
   public ChatAnswer failed(String message, QueryEvidence evidence) {
     return complete("incomplete", message, evidence);
+  }
+
+  public ChatAnswer reviewed(ReviewedExplanation result) {
+    return switch (result.evaluation()) {
+      case PASS -> analysis(result.verifiedText(), result.evidence());
+      case NEEDS_IMPROVEMENT, FAIL -> fallback(result.evidence());
+    };
   }
 
   public ChatAnswer analysis(String answer, QueryEvidence evidence) {

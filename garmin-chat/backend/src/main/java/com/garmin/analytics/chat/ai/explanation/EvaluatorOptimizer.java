@@ -1,6 +1,7 @@
 package com.garmin.analytics.chat.ai.explanation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.garmin.analytics.chat.ai.AnalysisStages;
 import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer.Candidate;
 import com.garmin.analytics.chat.ai.model.ChatModelExecutor;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
@@ -30,12 +31,18 @@ public class EvaluatorOptimizer {
     this.generator = generator;
   }
 
+  public ReviewedExplanation evaluateAndRevise(AnalysisStages.Generated generated) {
+    var verified = generated.verified();
+    return evaluateAndRevise(verified.request().question(), verified.evidence(),
+        generated.candidate(), verified.request().execution());
+  }
+
   public ReviewedExplanation evaluateAndRevise(String question, QueryEvidence evidence,
       Candidate candidate, ChatExecutionContext context) {
     var first = evaluate(question, evidence, candidate, context, 1);
     if (first.verdict() != Verdict.NEEDS_IMPROVEMENT) {
       log.info("chat_explanation_revision outcome=SKIPPED verdict={}", first.verdict());
-      return result(candidate, first.verdict());
+      return result(evidence, candidate, first.verdict());
     }
     // Exactly one revision. Never allow the judge to change the verified evidence.
     long revisionStarted = System.nanoTime();
@@ -44,12 +51,12 @@ public class EvaluatorOptimizer {
     if (revision.isEmpty()) {
       log.info("chat_explanation_revision outcome=CONTEXT_LIMIT elapsed_ms={}",
           (System.nanoTime() - revisionStarted) / 1_000_000);
-      return result(candidate, Verdict.FAIL);
+      return result(evidence, candidate, Verdict.FAIL);
     }
     log.info("chat_explanation_revision outcome=COMPLETE elapsed_ms={}",
         (System.nanoTime() - revisionStarted) / 1_000_000);
     var revised = revision.get();
-    return result(revised, evaluate(question, evidence, revised, context, 2).verdict());
+    return result(evidence, revised, evaluate(question, evidence, revised, context, 2).verdict());
   }
 
   private Evaluation evaluate(String question, QueryEvidence evidence, Candidate candidate,
@@ -95,8 +102,8 @@ public class EvaluatorOptimizer {
     }
   }
 
-  private static ReviewedExplanation result(Candidate candidate, Verdict verdict) {
-    return new ReviewedExplanation(verdict,
+  private static ReviewedExplanation result(QueryEvidence evidence, Candidate candidate, Verdict verdict) {
+    return new ReviewedExplanation(evidence, verdict,
         verdict == Verdict.PASS ? candidate.text().strip() : null);
   }
 
@@ -104,5 +111,6 @@ public class EvaluatorOptimizer {
 
   private record Evaluation(Verdict verdict, String feedback) {}
 
-  public record ReviewedExplanation(Verdict evaluation, String verifiedText) {}
+  /** Complete evaluation result with verified evidence required by completion. */
+  public record ReviewedExplanation(QueryEvidence evidence, Verdict evaluation, String verifiedText) {}
 }

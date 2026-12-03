@@ -1,5 +1,6 @@
 package com.garmin.analytics.chat.analytics.garmin;
 
+import com.garmin.analytics.chat.ai.AnalysisStages;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
 import com.garmin.analytics.chat.model.MetricAggregation;
 import com.garmin.analytics.chat.model.QueryIntent;
@@ -23,6 +24,11 @@ public class MetricAggregationService {
       ChatDiagnostics chatDiagnostics) {
     this.dailySummaryRepository = dailySummaryRepository;
     this.chatDiagnostics = chatDiagnostics;
+  }
+
+  public AnalysisStages.Aggregated aggregate(AnalysisStages.Request request) {
+    request.execution().check();
+    return new AnalysisStages.Aggregated(request, aggregate(request.query()));
   }
 
   public List<MetricAggregation> aggregate(QueryIntent intent) {

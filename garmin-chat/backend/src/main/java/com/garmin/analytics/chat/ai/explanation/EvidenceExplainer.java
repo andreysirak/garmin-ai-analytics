@@ -1,5 +1,6 @@
 package com.garmin.analytics.chat.ai.explanation;
 
+import com.garmin.analytics.chat.ai.AnalysisStages;
 import com.garmin.analytics.chat.ai.model.ChatModelExecutor;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.execution.ChatExecutionContext;
@@ -19,6 +20,12 @@ public class EvidenceExplainer {
       GarminChatPromptFactory garminChatPromptFactory) {
     this.chatModelExecutor = chatModelExecutor;
     this.garminChatPromptFactory = garminChatPromptFactory;
+  }
+
+  public Optional<AnalysisStages.Generated> generate(AnalysisStages.Verified verified) {
+    return generate(verified.request().question(), verified.evidence(), null,
+        verified.request().execution())
+        .map(candidate -> new AnalysisStages.Generated(verified, candidate));
   }
 
   public Optional<Candidate> generate(String question, QueryEvidence evidence,
