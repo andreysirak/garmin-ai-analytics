@@ -1,4 +1,4 @@
-"""Daily Garmin ingestion and full-response daily-summary staging."""
+"""Daily Garmin ingestion and full-response daily-summary and sleep staging."""
 
 from __future__ import annotations
 
@@ -6,7 +6,10 @@ from datetime import datetime, timedelta
 
 from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
 from airflow.sdk import DAG, Param
-from garmin_airflow_operators import GarminDailySummaryLoadOperator
+from garmin_airflow_operators import (
+    GarminDailySummaryLoadOperator,
+    GarminSleepLoadOperator,
+)
 from garmin_auth.operator import GarminAuthOperator
 from garmin_data_ingestion import GarminIngestionOperator
 
@@ -43,6 +46,14 @@ with DAG(
         split_statements=False,
         do_xcom_push=False,
     )
+    ensure_sleep_staging = SQLExecuteQueryOperator(
+        task_id="ensure_sleep_staging",
+        conn_id="garmin_analytics_schema",
+        sql="sql/ensure_sleep_staging.sql",
+        autocommit=False,
+        split_statements=False,
+        do_xcom_push=False,
+    )
     ensure_garmin_token = GarminAuthOperator(
         task_id="ensure_garmin_token",
     )
@@ -70,5 +81,12 @@ with DAG(
         processing_date=PROCESSING_DATE,
         postgres_conn_id="garmin_analytics_loader",
     )
+    load_sleep_staging = GarminSleepLoadOperator(
+        task_id="load_sleep_staging",
+        json_file=ingest_sleep.output_json_file,
+        processing_date=PROCESSING_DATE,
+        postgres_conn_id="garmin_analytics_loader",
+    )
     ensure_garmin_token >> [ingest_daily_summary, ingest_sleep]
     [ensure_daily_summary_staging, ingest_daily_summary] >> load_daily_summary_staging
+    [ensure_sleep_staging, ingest_sleep] >> load_sleep_staging

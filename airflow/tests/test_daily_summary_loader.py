@@ -5,28 +5,34 @@ from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock
 
 import pytest
-from garmin_airflow_operators import GarminDailySummaryLoadOperator
+from garmin_airflow_operators import (
+    GarminDailySummaryLoadOperator,
+    GarminSleepLoadOperator,
+)
 from garmin_data_ingestion.operator import OUTPUT_JSON_FILE_XCOM_KEY
 
 
-def test_loader_configuration_and_dependencies(dag):
-    task = dag.get_task("load_daily_summary_staging")
-    assert isinstance(task, GarminDailySummaryLoadOperator)
-    ingestion = dag.get_task("ingest_daily_summary")
+@pytest.mark.parametrize("source, operator", [
+    ("daily_summary", GarminDailySummaryLoadOperator),
+    ("sleep", GarminSleepLoadOperator),
+])
+def test_loader_configuration_and_dependencies(dag, source, operator):
+    task = dag.get_task(f"load_{source}_staging")
+    assert isinstance(task, operator)
+    ingestion = dag.get_task(f"ingest_{source}")
     assert task.json_file == ingestion.output_json_file
     assert task.json_file.operator is ingestion
     assert task.json_file.key == OUTPUT_JSON_FILE_XCOM_KEY
     assert task.postgres_conn_id == "garmin_analytics_loader"
-    assert task.upstream_task_ids == {"ensure_daily_summary_staging", "ingest_daily_summary"}
+    assert task.upstream_task_ids == {f"ensure_{source}_staging", ingestion.task_id}
     assert task.trigger_rule == "all_success"
     assert not task.downstream_task_ids
     assert task.do_xcom_push is False
-    assert dag.get_task("ingest_sleep").upstream_task_ids == {"ensure_garmin_token"}
-    assert not dag.get_task("ingest_sleep").downstream_task_ids
     assert not hasattr(task, "source_task_id")
     assert not hasattr(task, "json_filename")
 
 
+@pytest.mark.parametrize("source", ["daily_summary", "sleep"])
 @pytest.mark.parametrize("conf, logical_date, param_date, expected", [
     ({}, None, None, "2026-11-09"),
     ({}, datetime(2026, 11, 7), None, "2026-11-07"),
@@ -36,7 +42,7 @@ def test_loader_configuration_and_dependencies(dag):
     ({"other": True}, datetime(2026, 11, 7), "2026-11-01", "2026-11-01"),
 ])
 def test_loader_and_ingestion_render_same_processing_date(
-    dag, conf, logical_date, param_date, expected
+    dag, source, conf, logical_date, param_date, expected
 ):
     context = {
         "ti": SimpleNamespace(try_number=4, xcom_pull=MagicMock()),
@@ -46,8 +52,8 @@ def test_loader_and_ingestion_render_same_processing_date(
         "params": {"date": param_date},
         "ds": logical_date.strftime("%Y-%m-%d") if logical_date else "",
     }
-    loader = dag.get_task("load_daily_summary_staging")
-    ingestion = dag.get_task("ingest_daily_summary")
+    loader = dag.get_task(f"load_{source}_staging")
+    ingestion = dag.get_task(f"ingest_{source}")
     ingestion.render_template_fields(context, jinja_env=dag.get_template_env())
     archived_file = f"{ingestion.output_dir}/{ingestion.date}.json"
     context["ti"].xcom_pull.return_value = archived_file

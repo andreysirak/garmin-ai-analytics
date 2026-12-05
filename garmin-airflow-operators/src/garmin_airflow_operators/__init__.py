@@ -2,5 +2,6 @@
 
 from garmin_airflow_operators.daily_summary_load_operator import GarminDailySummaryLoadOperator
 from garmin_airflow_operators.json_archive_load_operator import JsonArchiveLoadOperator
+from garmin_airflow_operators.sleep_load_operator import GarminSleepLoadOperator
 
-__all__ = ["GarminDailySummaryLoadOperator", "JsonArchiveLoadOperator"]
+__all__ = ["GarminDailySummaryLoadOperator", "GarminSleepLoadOperator", "JsonArchiveLoadOperator"]

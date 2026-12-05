@@ -1,3 +1,5 @@
+import os
+import secrets
 from copy import deepcopy
 from pathlib import Path
 
@@ -32,3 +34,32 @@ def summary_payload():
         "bodyBatteryActivityEventList": [{"eventType": "ACTIVITY", "bodyBatteryImpact": -8}],
         "unknownGarminField": {"nested": [1, None, "preserved"]},
     }
+
+
+@pytest.fixture(scope="module")
+def postgres():
+    import psycopg2
+    from psycopg2 import sql
+
+    with psycopg2.connect(os.environ["GARMIN_STAGING_TEST_DSN"]) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT current_database(), to_regnamespace('staging')")
+            assert cursor.fetchone() == ("garmin_analytics", None), "Use an empty test database"
+            roles_path = Path(__file__).resolve().parents[2] / "infrastructure/postgresql/roles.sql"
+            roles = roles_path.read_text()
+            roles = "\n".join(line for line in roles.splitlines() if not line.startswith("\\"))
+            cursor.execute(roles)
+            # Reapplying bootstrap must not reset passwords or remove schema-owner membership.
+            cursor.execute(roles)
+            password = secrets.token_urlsafe(32)
+            cursor.execute(sql.SQL("ALTER ROLE garmin_schema_manager PASSWORD {}").format(
+                sql.Literal(password)
+            ))
+        connection.commit()
+        try:
+            yield connection, password
+        finally:
+            connection.rollback()
+            with connection.cursor() as cursor:
+                cursor.execute("DROP SCHEMA staging CASCADE")
+            connection.commit()
