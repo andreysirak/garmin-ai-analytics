@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import ANY, MagicMock
+from unittest.mock import ANY, MagicMock, call
 
 import pytest
 from garmin_airflow_operators import (
@@ -24,7 +24,12 @@ def test_loader_configuration_and_dependencies(dag, source, operator):
     assert task.json_file.operator is ingestion
     assert task.json_file.key == OUTPUT_JSON_FILE_XCOM_KEY
     assert task.postgres_conn_id == "garmin_analytics_loader"
-    assert task.upstream_task_ids == {f"ensure_{source}_staging", ingestion.task_id}
+    upstream = {f"ensure_{source}_staging", ingestion.task_id}
+    if source == "sleep":
+        summary = dag.get_task("ingest_daily_summary")
+        assert task.summary_json_file == summary.output_json_file
+        upstream.add(summary.task_id)
+    assert task.upstream_task_ids == upstream
     assert task.trigger_rule == "all_success"
     assert not task.downstream_task_ids
     assert task.do_xcom_push is False
@@ -56,17 +61,24 @@ def test_loader_and_ingestion_render_same_processing_date(
     ingestion = dag.get_task(f"ingest_{source}")
     ingestion.render_template_fields(context, jinja_env=dag.get_template_env())
     archived_file = f"{ingestion.output_dir}/{ingestion.date}.json"
-    context["ti"].xcom_pull.return_value = archived_file
+    archived_files = {ingestion.task_id: archived_file}
+    expected_fields = ("json_file", "processing_date")
+    if source == "sleep":
+        archived_files["ingest_daily_summary"] = f"/data/raw/garmin/daily-summary/{expected}/2/{expected}.json"
+        expected_fields += ("summary_json_file",)
+    context["ti"].xcom_pull.side_effect = lambda *, task_ids, **_: archived_files[task_ids]
     context["ti"].try_number = 99
     loader.render_template_fields(context, jinja_env=dag.get_template_env())
     assert loader.processing_date == ingestion.date == expected
     assert loader.json_file == archived_file
     assert loader.json_file.endswith(f"/{expected}/4/{expected}.json")
-    assert loader.template_fields == ("json_file", "processing_date")
-    context["ti"].xcom_pull.assert_called_once_with(
-        task_ids=ingestion.task_id, key=OUTPUT_JSON_FILE_XCOM_KEY,
-        default=ANY, map_indexes=None,
-    )
+    assert loader.template_fields == expected_fields
+    if source == "sleep":
+        assert loader.summary_json_file == archived_files["ingest_daily_summary"]
+    assert context["ti"].xcom_pull.call_args_list == [
+        call(task_ids=task_id, key=OUTPUT_JSON_FILE_XCOM_KEY, default=ANY, map_indexes=None)
+        for task_id in archived_files
+    ]
 
 
 def test_loader_has_only_file_date_and_connection_configuration(dag):

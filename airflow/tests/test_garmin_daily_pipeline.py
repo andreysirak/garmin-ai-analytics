@@ -76,7 +76,7 @@ def test_authentication_gates_independent_tasks_and_retries(dag):
         summary.upstream_task_ids == sleep.upstream_task_ids == {"ensure_garmin_token"}
     )
     assert auth.downstream_task_ids == {"ingest_daily_summary", "ingest_sleep"}
-    assert summary.downstream_task_ids == {"load_daily_summary_staging"}
+    assert summary.downstream_task_ids == {"load_daily_summary_staging", "load_sleep_staging"}
     assert sleep.downstream_task_ids == {"load_sleep_staging"}
     for task in dag.tasks:
         assert task.retries == 2
