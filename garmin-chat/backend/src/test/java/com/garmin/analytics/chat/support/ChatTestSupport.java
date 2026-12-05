@@ -19,7 +19,6 @@ import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.config.OllamaChatConfiguration;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
-import com.garmin.analytics.chat.execution.ChatRequestExecutor;
 import com.garmin.analytics.chat.model.DailySummary;
 import com.garmin.analytics.chat.model.DataCoverage;
 import com.garmin.analytics.chat.model.MetricAggregation;
@@ -74,6 +73,12 @@ public final class ChatTestSupport {
   public static GarminChatService service(DailySummaryRepository repository, ChatModel model,
       ChatModelAvailability availability, GarminChatProperties properties, Duration timeout)
       throws IOException {
+    return service(repository, model, availability, properties, timeout, new ExplanationEvaluator());
+  }
+
+  public static GarminChatService service(DailySummaryRepository repository, ChatModel model,
+      ChatModelAvailability availability, GarminChatProperties properties, Duration timeout,
+      ExplanationEvaluator explanationEvaluator) throws IOException {
     var budget = new PromptBudget(properties);
     var prompts = new GarminChatPromptFactory(properties,
         new ClassPathResource("prompts/garmin-chat-system.txt"),
@@ -91,8 +96,8 @@ public final class ChatTestSupport {
     var explanationModelExecutor =
         configuration.explanationModelExecutor(chatClient, properties, budget);
     var explainer = new EvidenceExplainer(explanationModelExecutor, prompts);
-    var evaluator = new EvaluatorOptimizer(new ExplanationEvaluator(), explainer);
-    return new GarminChatServiceImpl(new ChatRequestExecutor(new ChatExecutionProperties(timeout)),
+    var evaluator = new EvaluatorOptimizer(explanationEvaluator, explainer);
+    return new GarminChatServiceImpl(new ChatExecutionProperties(timeout),
         extractor, validator, new IntentRefinement(extractor, validator),
         new MetricAggregationService(repository, diagnostics), new EvidenceValidator(diagnostics),
         explainer, evaluator, completion);

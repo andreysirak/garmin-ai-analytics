@@ -14,11 +14,10 @@ import com.garmin.analytics.chat.ai.model.ChatModelTurnAdvisor;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
-import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.config.OllamaChatConfiguration;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
-import com.garmin.analytics.chat.execution.ChatRequestExecutor;
+import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.model.QueryEvidence;
 import com.garmin.analytics.chat.model.QueryIntent;
 import java.nio.file.Files;
@@ -73,7 +72,7 @@ class ProductionEvaluationContractIT {
       }, new ChatDiagnostics(JSON));
       var modelExecutor = configuration.intentModelExecutor(
           chatClient, PROPERTIES, new PromptBudget(PROPERTIES));
-      executor().execute(context -> modelExecutor.call(intentPrompt, context));
+      modelExecutor.call(intentPrompt, requestContext());
 
       var evidence = JSON.readValue("""
           {"aggregation":"SUM","dateRange":{"startDate":"2026-11-09","endDate":"2026-11-15"},
@@ -146,7 +145,7 @@ class ProductionEvaluationContractIT {
     }, new ChatDiagnostics(JSON));
     var modelExecutor = configuration.explanationModelExecutor(
         chatClient, PROPERTIES, new PromptBudget(PROPERTIES));
-    executor().execute(context -> modelExecutor.call(runtime, context));
+    modelExecutor.call(runtime, requestContext());
   }
 
   private AnalyticalIntent extract(String text, IntentValidator validator,
@@ -158,8 +157,8 @@ class ProductionEvaluationContractIT {
     var extractor = new IntentExtractor(modelExecutor,
         () -> ChatModelAvailability.Status.AVAILABLE, prompts, JSON);
     var referenceDate = validator.referenceDate();
-    return executor().execute(context ->
-        validator.validate(extractor.extract("Routing replay", referenceDate, context), referenceDate));
+    var output = extractor.extract("Routing replay", referenceDate, requestContext());
+    return validator.validate(output, referenceDate);
   }
 
   private static ChatClient client(OllamaChatConfiguration configuration, ChatModel chatModel,
@@ -172,8 +171,8 @@ class ProductionEvaluationContractIT {
     return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
   }
 
-  private static ChatRequestExecutor executor() {
-    return new ChatRequestExecutor(new ChatExecutionProperties(Duration.ofSeconds(10)));
+  private static ChatExecutionContext requestContext() {
+    return new ChatExecutionContext(System.nanoTime() + Duration.ofSeconds(10).toNanos());
   }
 
   private static ClassPathResource prompt(String name) {

@@ -11,10 +11,9 @@ import static org.mockito.Mockito.when;
 
 import com.garmin.analytics.chat.ai.model.exception.ChatModelUnavailableException;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
-import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.config.OllamaChatConfiguration;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
-import com.garmin.analytics.chat.execution.ChatRequestExecutor;
+import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.net.http.HttpTimeoutException;
@@ -36,8 +35,6 @@ class ChatModelExecutorTest {
 
   private final OllamaChatConfiguration configuration = new OllamaChatConfiguration();
   private final PromptBudget promptBudget = new PromptBudget(ChatTestSupport.PROPERTIES);
-  private final ChatRequestExecutor chatRequestExecutor =
-      new ChatRequestExecutor(new ChatExecutionProperties(Duration.ofSeconds(5)));
 
   @Test
   void configuredAdvisorRejectsAnAbsentOrWrongContextBeforeCallingTheModel() {
@@ -56,8 +53,7 @@ class ChatModelExecutorTest {
   void mapsEmptyResponsesToModelUnavailability() {
     var executor = executor(prompt -> new ChatResponse(List.of()));
 
-    assertThatThrownBy(() -> chatRequestExecutor.execute(
-        context -> executor.call(new Prompt("Synthetic"), context)))
+    assertThatThrownBy(() -> executor.call(new Prompt("Synthetic"), requestContext()))
         .isInstanceOf(ChatModelUnavailableException.class);
   }
 
@@ -67,8 +63,7 @@ class ChatModelExecutorTest {
     var transportFailure = new ResourceAccessException("private transport detail", timeout);
     var executor = executor(prompt -> { throw transportFailure; });
 
-    assertThatThrownBy(() -> chatRequestExecutor.execute(
-        context -> executor.call(new Prompt("Synthetic"), context)))
+    assertThatThrownBy(() -> executor.call(new Prompt("Synthetic"), requestContext()))
         .isInstanceOf(ChatRequestTimeoutException.class).hasCause(transportFailure)
         .hasRootCause(timeout);
   }
@@ -81,8 +76,7 @@ class ChatModelExecutorTest {
         ChatGenerationMetadata.builder().finishReason("length").build());
     var executor = executor(prompt -> new ChatResponse(List.of(generation)));
 
-    var result = chatRequestExecutor.execute(
-        context -> executor.call(new Prompt("Synthetic"), context));
+    var result = executor.call(new Prompt("Synthetic"), requestContext());
 
     assertThat(result).isEqualTo(new ChatModelExecutor.Result("Partial", true, true));
   }
@@ -95,8 +89,7 @@ class ChatModelExecutorTest {
     var options = ChatOptions.builder().build();
     var executor = new ChatModelExecutor(chatClient, options, promptBudget, 0);
 
-    var result = chatRequestExecutor.execute(
-        context -> executor.call(new Prompt("Synthetic"), context));
+    var result = executor.call(new Prompt("Synthetic"), requestContext());
 
     assertThat(result.text()).isEqualTo("Synthetic reply");
     verify(diagnostics).record(eq("model_request"),
@@ -104,6 +97,10 @@ class ChatModelExecutorTest {
             && payload.get("turn").equals(1) && payload.get("tools").equals(List.of())));
     verify(diagnostics).record(eq("model_response"),
         any());
+  }
+
+  private static ChatExecutionContext requestContext() {
+    return new ChatExecutionContext(System.nanoTime() + Duration.ofSeconds(5).toNanos());
   }
 
   private ChatModelExecutor executor(ChatModel model) {

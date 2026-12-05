@@ -89,8 +89,7 @@ that needs review if the model, tokenizer or message format changes.
 checks the deadline around that call. It exposes text, truncation, and
 unexpected tool-call status. Registering `ChatModelTurnAdvisor` once on the
 client preserves per-call accounting, correlation, transport error mapping
-and scoped diagnostics. The overall lifecycle remains with
-`ChatRequestExecutor`.
+and scoped diagnostics. `GarminChatServiceImpl.answer` owns the overall request lifecycle.
 
 Availability uses Ollama's lightweight `/api/show`. Explicit metadata that
 rules out text generation is incompatible. Missing or empty metadata leaves
@@ -108,11 +107,10 @@ retained. The internal Java intent types describe resolution outcomes.
 
 ## Execution and errors
 
-`ChatRequestExecutor` owns the request scope, propagates the correlation ID
-and runs the service's sequential work on one virtual thread. The sole
-workflow callback hands the work to that executor so it can cancel the worker
-on expiry or interruption. `ChatExecutionContext` carries deadline,
-cancellation and model-call accounting. The maximum remains four model turns
+`GarminChatServiceImpl.answer` owns the request scope and propagates the correlation ID.
+It runs `runChain` on a virtual thread, waits up to the remaining deadline,
+and requests worker cancellation on expiry or caller interruption.
+`ChatExecutionContext` carries deadline, cancellation and model-call accounting. The maximum remains four model turns
 across intent extraction and repair, and explanation generation and revision.
 Evaluation checks the same deadline before and after verification. Database,
 model and timeout failures retain their causes and follow the centralized HTTP
