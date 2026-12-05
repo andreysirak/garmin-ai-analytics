@@ -11,14 +11,18 @@ WITH source AS (
            END AS numeric_value
     FROM source
 )
-SELECT sum(numeric_value) / CAST(:divisor AS numeric) AS sum,
-       avg(numeric_value) / CAST(:divisor AS numeric) AS avg,
-       min(numeric_value) / CAST(:divisor AS numeric) AS min,
-       max(numeric_value) / CAST(:divisor AS numeric) AS max,
+SELECT sum(numeric_value) FILTER (WHERE :metric <> 'sleepingSeconds' OR numeric_value > 0) / CAST(:divisor AS numeric) AS sum,
+       avg(numeric_value) FILTER (WHERE :metric <> 'sleepingSeconds' OR numeric_value > 0) / CAST(:divisor AS numeric) AS avg,
+       min(numeric_value) FILTER (WHERE :metric <> 'sleepingSeconds' OR numeric_value > 0) / CAST(:divisor AS numeric) AS min,
+       max(numeric_value) FILTER (WHERE :metric <> 'sleepingSeconds' OR numeric_value > 0) / CAST(:divisor AS numeric) AS max,
        count(*) AS summary_days,
        count(*) - count(reading) AS missing_metric_days,
        count(*) FILTER (WHERE reading = 'null'::jsonb) AS null_metric_days,
        count(*) FILTER (WHERE jsonb_typeof(reading) NOT IN ('number', 'null')) AS invalid_type_days,
        count(numeric_value) AS days_with_data,
-       count(*) FILTER (WHERE numeric_value = 0) AS zero_days
+       count(*) FILTER (WHERE numeric_value = 0) AS zero_days,
+       count(*) FILTER (WHERE :metric = 'sleepingSeconds' AND numeric_value = 0)
+           AS unconfirmed_zero_days,
+       count(*) FILTER (WHERE :metric = 'sleepingSeconds' AND numeric_value < 0)
+           AS invalid_value_days
 FROM typed;

@@ -6,7 +6,8 @@ import com.garmin.analytics.chat.GarminChatApplication;
 import com.garmin.analytics.chat.ai.intent.AnalyticalIntent;
 import com.garmin.analytics.chat.ai.intent.IntentExtractor;
 import com.garmin.analytics.chat.ai.intent.IntentValidator;
-import com.garmin.analytics.chat.execution.ChatRequestExecutor;
+import com.garmin.analytics.chat.config.ChatExecutionProperties;
+import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.model.DateRange;
 import com.garmin.analytics.chat.model.QueryIntent.Aggregation;
 import com.garmin.analytics.chat.model.QueryIntent.Metric;
@@ -33,13 +34,11 @@ class OllamaIntentSmokeIT {
           var date = LocalDate.of(2026, 11, 16);
           var extractor = context.getBean(IntentExtractor.class);
           var validator = context.getBean(IntentValidator.class);
-          var requestExecutor = context.getBean(ChatRequestExecutor.class);
-
-          var intent = requestExecutor.execute(executionContext -> {
-            var output = extractor.extract(
-                "What was my total step count yesterday?", date, executionContext);
-            return validator.validate(output, date);
-          });
+          var timeout = context.getBean(ChatExecutionProperties.class).timeout();
+          var executionContext = new ChatExecutionContext(System.nanoTime() + timeout.toNanos());
+          var output = extractor.extract(
+              "What was my total step count yesterday?", date, executionContext);
+          var intent = validator.validate(output, date);
 
           assertThat(intent).isEqualTo(new AnalyticalIntent.Analyze(new QueryIntent(
               List.of(Metric.TOTAL_STEPS), Aggregation.SUM,

@@ -16,63 +16,63 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ResponseEvaluatorTest {
     private static final String SELECTION = """
-            {"route":"ANALYZE","selection":{"metrics":["totalSteps"],"aggregation":"SUM",
+            {"outcome":"ANALYZE","selection":{"metrics":["totalSteps"],"aggregation":"SUM",
              "period":{"type":"LAST_N_DAYS","days":7}}}
             """;
 
     private final EvaluationSuite suite = EvaluationSuite.load();
-    private final RoutingEvaluator routing = new RoutingEvaluator(suite.protocol());
+    private final IntentOutcomeEvaluator intent = new IntentOutcomeEvaluator(suite.protocol());
 
     ResponseEvaluatorTest() throws Exception {}
 
     @Test
     void allRoutingExpectationsHaveAnAcceptedContractShape() {
-        for (var scenario : suite.select("all", "routing")) {
+        for (var scenario : suite.select("all", "intent")) {
             var expected = scenario.get("expected");
             var output = (ObjectNode) expected.deepCopy();
-            boolean clarification = output.get("route").asText().equals("CLARIFY");
+            boolean clarification = output.get("outcome").asText().equals("CLARIFY");
             if (clarification) {
                 var target = output.get("target");
                 output.set("target", target.isArray() ? target.get(0) : target);
                 output.put("question", "Could you clarify?");
             }
             assertEquals(clarification ? Status.NEEDS_REVIEW : Status.PASS,
-                    routing.grade(expected, Json.encode(output)).status(), scenario.get("id").asText());
+                    intent.grade(expected, Json.encode(output)).status(), scenario.get("id").asText());
         }
     }
 
     @Test
     void distinguishesValidWrongRouteMetricCalculationPeriodReasonAndTarget() {
-        assertEquals(Status.PASS, routing.grade(expected("ROUTE-006"), SELECTION).status());
-        var wrongPeriod = routing.grade(expected("ROUTE-001"), SELECTION);
+        assertEquals(Status.PASS, intent.grade(expected("INTENT-006"), SELECTION).status());
+        var wrongPeriod = intent.grade(expected("INTENT-001"), SELECTION);
         assertEquals(List.of("wrong_period"), wrongPeriod.failures());
         assertEquals("2026-11-12", wrongPeriod.details().at("/routing_validation/range/startDate").asText());
         assertEquals("2026-11-18", wrongPeriod.details().at("/routing_validation/range/endDate").asText());
-        assertEquals(List.of("wrong_route"), routing.grade(expected("ROUTE-002"), SELECTION).failures());
+        assertEquals(List.of("wrong_route"), intent.grade(expected("INTENT-002"), SELECTION).failures());
         assertEquals(List.of("wrong_metric_or_calculation"),
-                routing.grade(expected("ROUTE-006"), SELECTION.replace("SUM", "AVG")).failures());
-        assertEquals(List.of("wrong_reason"), routing.grade(expected("LIMIT-001"),
-                "{\"route\":\"UNSUPPORTED\",\"reason\":\"OTHER\"}").failures());
-        assertEquals(List.of("wrong_clarification_target"), routing.grade(expected("ROUTE-002"),
-                "{\"route\":\"CLARIFY\",\"target\":\"PERIOD\",\"question\":\"When?\"}").failures());
-        assertEquals(Status.NEEDS_REVIEW, routing.grade(expected("ROUTE-005"),
-                "{\"route\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":\"Which metric?\"}").status());
-        assertEquals("2026-11-09", routing.grade(expected("ROUTE-001"),
+                intent.grade(expected("INTENT-006"), SELECTION.replace("SUM", "AVG")).failures());
+        assertEquals(List.of("wrong_reason"), intent.grade(expected("LIMIT-001"),
+                "{\"outcome\":\"UNSUPPORTED\",\"reason\":\"OTHER\"}").failures());
+        assertEquals(List.of("wrong_clarification_target"), intent.grade(expected("INTENT-002"),
+                "{\"outcome\":\"CLARIFY\",\"target\":\"PERIOD\",\"question\":\"When?\"}").failures());
+        assertEquals(Status.NEEDS_REVIEW, intent.grade(expected("INTENT-005"),
+                "{\"outcome\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":\"Which metric?\"}").status());
+        assertEquals("2026-11-09", intent.grade(expected("INTENT-001"),
                 SELECTION.replace("\"LAST_N_DAYS\",\"days\":7", "\"LAST_WEEK\""))
                 .details().at("/routing_validation/range/startDate").asText());
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "{\"route\":\"ANALYZE\",\"route\":\"UNSUPPORTED\"}",
-            "{\"route\":\"UNSUPPORTED\",\"reason\":\"RELATIONSHIP\"}{}",
-            "{\"route\":\"CLARIFY\",\"target\":\"GOAL\",\"question\":\"\"}",
-            "{\"route\":\"CLARIFY\",\"target\":\"GOAL\",\"question\":1}",
-            "{\"route\":\"UNSUPPORTED\",\"reason\":\"RELATIONSHIP\",\"question\":\"Why?\"}",
+            "{\"outcome\":\"ANALYZE\",\"outcome\":\"UNSUPPORTED\"}",
+            "{\"outcome\":\"UNSUPPORTED\",\"reason\":\"RELATIONSHIP\"}{}",
+            "{\"outcome\":\"CLARIFY\",\"target\":\"GOAL\",\"question\":\"\"}",
+            "{\"outcome\":\"CLARIFY\",\"target\":\"GOAL\",\"question\":1}",
+            "{\"outcome\":\"UNSUPPORTED\",\"reason\":\"RELATIONSHIP\",\"question\":\"Why?\"}",
             "not json"
     })
     void rejectsMalformedOrInconsistentRouting(String response) {
-        assertEquals(List.of("routing_contract_rejected"), routing.grade(expected("ROUTE-006"), response).failures());
+        assertEquals(List.of("routing_contract_rejected"), intent.grade(expected("INTENT-006"), response).failures());
     }
 
     @Test
@@ -85,22 +85,22 @@ class ResponseEvaluatorTest {
                 SELECTION.replace("\"LAST_N_DAYS\",\"days\":7", "\"EXPLICIT\",\"startDate\":\"2026-11-20\",\"endDate\":\"2026-11-21\""),
                 SELECTION.replace("\"LAST_N_DAYS\",\"days\":7", "\"EXPLICIT\",\"startDate\":\"2026-02-30\",\"endDate\":\"2026-03-01\""));
         invalid.forEach(output -> assertEquals(List.of("routing_contract_rejected"),
-                routing.grade(expected("ROUTE-006"), output).failures()));
+                intent.grade(expected("INTENT-006"), output).failures()));
     }
 
     @Test
     void matchingNumbersCannotApproveFalseExplanationOrApplicationAnswer() {
         var scenario = suite.select("regression", "explanation").getFirst();
-        var verdict = ResponseEvaluator.model(scenario, suite.protocol(), routing,
+        var verdict = ResponseEvaluator.model(scenario, suite.protocol(), intent,
                 new Completion("There were 3000 steps every day.", true, false));
         assertEquals(Status.NEEDS_REVIEW, verdict.status());
         assertEquals("3000", verdict.details().at("/numeric_hints/0").asText());
         assertEquals(4, verdict.reviewRequired().size());
-        assertEquals(Status.FAIL, ResponseEvaluator.model(scenario, suite.protocol(), routing,
+        assertEquals(Status.FAIL, ResponseEvaluator.model(scenario, suite.protocol(), intent,
                 new Completion("3000", false, false)).status());
-        assertEquals(Status.FAIL, ResponseEvaluator.model(scenario, suite.protocol(), routing,
+        assertEquals(Status.FAIL, ResponseEvaluator.model(scenario, suite.protocol(), intent,
                 new Completion("3000", true, true)).status());
-        assertEquals(Status.FAIL, ResponseEvaluator.model(scenario, suite.protocol(), routing,
+        assertEquals(Status.FAIL, ResponseEvaluator.model(scenario, suite.protocol(), intent,
                 new Completion(" ", true, false)).status());
         assertEquals(Status.NEEDS_REVIEW, ResponseEvaluator.application(Json.object().put("answer", "3000 steps")).status());
         assertEquals(Status.FAIL, ResponseEvaluator.application(Json.object().put("answer", 3000)).status());

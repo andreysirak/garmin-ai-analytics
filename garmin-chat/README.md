@@ -31,14 +31,41 @@ sleep-quality score.
    before the database. An eligible incomplete date range can be repaired once.
 3. The fixed chain runs parameterized, read-only SQL for the server-configured
    profile and verifies the returned values, units, dates and coverage.
-4. The model generates an explanation from verified facts. Java checks the
-   claims, allows one revision if appropriate, and renders the facts itself
-   if the revision fails. No-data responses skip explanation.
+4. The model generates an explanation from verified facts. The LLM evaluator
+   judges its grounding and clarity, and can request one revision. A rejected
+   response uses Java's deterministic evidence summary. No-data skips this stage.
 
 See the [workflow diagram](../docs/architecture.md#garmin-chat-workflow)
 and [analytics reference](docs/analytics-reference.md) for the validation and
 deadline rules. Live Ollama evaluations measure whether the model understands
 the question and how often it produces an acceptable first response.
+
+### Chain Workflow and Evaluator-Optimizer
+
+`GarminChatServiceImpl` remains the single application orchestrator.
+`EvidenceValidator` validates structured SQL results; `EvidenceExplainer`
+generates the explanation; `EvaluatorOptimizer` invokes the LLM judge and
+performs at most one feedback-guided revision. The removed regex evaluator
+is no longer used. A judge PASS is a probabilistic review, **not** proof
+that free-form generated text is error-free.
+
+```mermaid
+flowchart TD
+    A["GarminChatServiceImpl"] --> B["Intent extraction and Java validation"]
+    B --> C["Fixed PostgreSQL query"]
+    C --> D["EvidenceValidator: trusted data"]
+    D --> E["EvidenceExplainer: LLM generation"]
+    E --> F["EvaluatorOptimizer: LLM evaluation"]
+    F -->|PASS| G["Accepted explanation"]
+    F -->|NEEDS_IMPROVEMENT| H["One feedback-guided revision"]
+    H --> I["LLM re-evaluation"]
+    I -->|PASS| G
+    I -->|Not PASS| J["Deterministic fallback"]
+    F -->|FAIL| J
+```
+
+
+The SQL builder and executor are logical responsibilities, not mandatory new wrapper classes. See the [analytics contracts](docs/analytics-reference.md) and [tracking issue #95](https://github.com/andreysirak/garmin-ai-analytics/issues/95).
 
 ## Supported questions and data
 
@@ -177,3 +204,15 @@ Detailed sections have moved; earlier links remain available here.
 - [Offline verification](docs/testing.md#offline-verification)
 
 </details>
+
+
+### Optional qualitative answer evaluation
+
+Set `garmin.chat.quality-evaluation.enabled=true` to enable an additional LLM
+quality judgement after the deterministic explanation check. It is disabled by
+default pending full offline and live-model verification. The judge returns strict
+`PASS / NEEDS_IMPROVEMENT / FAIL` JSON and can request at most one wording
+revision. The deterministic Java verifier is applied to **each** candidate
+before any LLM quality verdict can authorize a response. Invalid evaluator
+output fails closed; it never turns into a passing answer. Additional model
+calls share the per-request deadline and count toward request diagnostics.

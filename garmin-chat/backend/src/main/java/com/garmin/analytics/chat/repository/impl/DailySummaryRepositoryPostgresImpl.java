@@ -77,7 +77,8 @@ public class DailySummaryRepositoryPostgresImpl implements DailySummaryRepositor
         .addValue("endDate", Date.valueOf(intent.range().endDate()))
         .addValue("metric", metric.field())
         .addValue("aggregation", intent.aggregation().name())
-        .addValue("divisor", metric.divisor());
+        .addValue("divisor", metric.divisor())
+        .addValue("requiresPositiveReading", metric.requiresPositiveReading());
     return jdbc.queryForObject(aggregationQuery, parameters, (row, index) ->
         new MetricAggregation(metric, intent.aggregation(), row.getBigDecimal("value"),
             metric.unit(), intent.range(), coverage(row)));
@@ -86,6 +87,7 @@ public class DailySummaryRepositoryPostgresImpl implements DailySummaryRepositor
   private DataCoverage coverage(ResultSet row) throws SQLException {
     return new DataCoverage(row.getInt("expected_days"), row.getInt("missing_summary_days"),
         row.getInt("missing_metric_days"), row.getInt("null_metric_days"),
-        row.getInt("invalid_type_days"), row.getInt("days_with_data"), row.getInt("zero_days"));
+        row.getInt("invalid_type_days"), row.getInt("days_with_data"), row.getInt("zero_days"),
+        row.getInt("unconfirmed_zero_days"), row.getInt("invalid_value_days"));
   }
 }

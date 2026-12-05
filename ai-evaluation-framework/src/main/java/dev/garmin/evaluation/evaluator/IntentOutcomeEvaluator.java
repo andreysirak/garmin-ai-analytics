@@ -17,8 +17,8 @@ import java.util.Set;
 
 import static java.time.temporal.TemporalAdjusters.previousOrSame;
 
-/** Validates the versioned routing contract before judging the expected decision. */
-public final class RoutingEvaluator {
+/** Validates the versioned intent contract before judging the expected decision. */
+public final class IntentOutcomeEvaluator {
     private static final Set<String> TARGETS = Set.of("METRIC", "CALCULATION", "PERIOD", "GOAL");
     private static final Set<String> REASONS = Set.of(
             "RELATIONSHIP", "UNSUPPORTED_METRIC", "UNSUPPORTED_CALCULATION", "HEALTH_ADVICE", "OTHER");
@@ -30,31 +30,31 @@ public final class RoutingEvaluator {
     private final LocalDate referenceDate;
     private final int maxDays;
 
-    public RoutingEvaluator(JsonNode protocol) {
+    public IntentOutcomeEvaluator(JsonNode protocol) {
         referenceDate = LocalDate.parse(Json.text(protocol, "reference_date"));
         maxDays = protocol.required("max_query_days").intValue();
     }
 
     public Verdict grade(JsonNode expected, String answer) {
-        ObjectNode route;
+        ObjectNode outcome;
         try {
-            route = decode(answer);
+            outcome = decode(answer);
         } catch (IOException | IllegalArgumentException | java.time.DateTimeException rejected) {
             var verdict = Verdict.fail("routing_contract_rejected");
             verdict.details().putObject("routing_validation").put("accepted", false);
             return verdict;
         }
-        var verdict = compare(expected, route);
-        verdict.details().set("routing_validation", route.put("accepted", true));
+        var verdict = compare(expected, outcome);
+        verdict.details().set("routing_validation", outcome.put("accepted", true));
         return verdict;
     }
 
     private ObjectNode decode(String answer) throws IOException {
         var raw = Json.MAPPER.readTree(answer);
-        fields(raw, "route", "selection", "target", "question", "reason");
-        var route = Json.text(raw, "route");
-        var decoded = Json.object().put("route", route);
-        switch (route) {
+        fields(raw, "outcome", "selection", "target", "question", "reason");
+        var outcome = Json.text(raw, "outcome");
+        var decoded = Json.object().put("outcome", outcome);
+        switch (outcome) {
             case "ANALYZE" -> {
                 absent(raw, "target", "question", "reason");
                 var selection = raw.path("selection");
@@ -88,7 +88,7 @@ public final class RoutingEvaluator {
                 require(REASONS.contains(reason));
                 decoded.put("reason", reason);
             }
-            default -> throw new IllegalArgumentException("Unknown route");
+            default -> throw new IllegalArgumentException("Unknown outcome");
         }
         return decoded;
     }
@@ -150,11 +150,11 @@ public final class RoutingEvaluator {
     }
 
     private static Verdict compare(JsonNode expected, JsonNode actual) {
-        String route = expected.required("route").asText();
-        if (!expected.get("route").equals(actual.get("route"))) {
+        String outcome = expected.required("outcome").asText();
+        if (!expected.get("outcome").equals(actual.get("outcome"))) {
             return Verdict.fail("wrong_route");
         }
-        return switch (route) {
+        return switch (outcome) {
             case "ANALYZE" -> compareSelection(expected.required("selection"), actual.required("selection"));
             case "UNSUPPORTED" -> expected.required("reason").equals(actual.get("reason"))
                     ? Verdict.pass() : Verdict.fail("wrong_reason");
@@ -165,7 +165,7 @@ public final class RoutingEvaluator {
                         ? Verdict.review(List.of("focused_clarification_preserves_supplied_information"))
                         : Verdict.fail("wrong_clarification_target");
             }
-            default -> throw new IllegalStateException("Invalid expected route");
+            default -> throw new IllegalStateException("Invalid expected outcome");
         };
     }
 
@@ -192,7 +192,7 @@ public final class RoutingEvaluator {
 
     private static void require(boolean condition) {
         if (!condition) {
-            throw new IllegalArgumentException("Invalid routing output");
+            throw new IllegalArgumentException("Invalid intent output");
         }
     }
 }

@@ -60,7 +60,7 @@ class GarminChatFlowIT {
           + "What was my average resting heart rate over the last seven days?",
       "activeKilocalories, MAX, 200.25, kcal, 1, "
           + "What was my maximum daily active calorie burn over the last seven days?",
-      "sleepingSeconds, MIN, 0, hours, 3600, "
+      "sleepingSeconds, MIN, 1.5, hours, 3600, "
           + "What was my minimum daily recorded sleep time over the last seven days?",
       "sleepingSeconds, AVG, 1.5, hours, 3600, "
           + "Средняя длительность сна за последние семь дней?"
@@ -74,6 +74,9 @@ class GarminChatFlowIT {
     when(row.getBigDecimal("value")).thenReturn(new BigDecimal(expectedValue));
     when(row.getInt("expected_days")).thenReturn(7);
     when(row.getInt("days_with_data")).thenReturn(3);
+    boolean sleep = field.equals("sleepingSeconds");
+    int eligible = sleep ? 2 : 3;
+    when(row.getInt("unconfirmed_zero_days")).thenReturn(sleep ? 1 : 0);
     for (String category : new String[] {"missing_summary_days", "missing_metric_days",
         "null_metric_days", "invalid_type_days", "zero_days"}) {
       when(row.getInt(category)).thenReturn(1);
@@ -98,9 +101,9 @@ class GarminChatFlowIT {
       assertThat(body.at("/messages/0/content").asText()).contains("2026-11-16", "Europe/Oslo");
       var branches = body.at("/format/anyOf");
       assertThat(branches).hasSize(3);
-      assertRoutingBranch(branches.get(0), "CLARIFY", "target", "question");
-      assertRoutingBranch(branches.get(1), "UNSUPPORTED", "reason");
-      assertRoutingBranch(branches.get(2), "ANALYZE", "selection");
+      assertIntentBranch(branches.get(0), "CLARIFY", "target", "question");
+      assertIntentBranch(branches.get(1), "UNSUPPORTED", "reason");
+      assertIntentBranch(branches.get(2), "ANALYZE", "selection");
       assertThat(body.at("/tools").size()).isZero();
     }).andRespond(withSuccess(modelResponse(ChatTestSupport.analyze(arguments)),
         MediaType.APPLICATION_JSON));
@@ -112,9 +115,10 @@ class GarminChatFlowIT {
       default -> throw new AssertionError("Unexpected test calculation");
     };
     String explanation = calculation + " for " + Metric.fromField(field).orElseThrow().meaning()
-        + ": " + expectedValue + " " + unit + ". Coverage: 3 of 7 days with numeric data"
-        + " (1 missing summary day, 1 absent field, 1 null reading, 1 invalid reading,"
-        + " 1 recorded zero).\nPeriod: 2026-11-09 through 2026-11-15 (inclusive).";
+        + ": " + expectedValue + " " + unit + ". Coverage: " + eligible + " of 7 days"
+        + " (1 missing summary day, 1 absent field, 1 null reading, 1 invalid reading, "
+        + (sleep ? "1 unconfirmed zero-duration reading excluded" : "1 recorded zero")
+        + ").\nPeriod: 2026-11-09 through 2026-11-15 (inclusive).";
     server.expect(requestTo("http://ollama:11434/api/chat")).andExpect(request -> {
       var body = json.readTree(((MockClientHttpRequest) request).getBodyAsString());
       assertThat(body.get("messages").size()).isEqualTo(3);
@@ -135,6 +139,15 @@ class GarminChatFlowIT {
       assertThat(data.at("/metrics/0/coverage/complete").asBoolean()).isFalse();
       assertThat(data.toString()).doesNotContain("profileId", "user_profile_id", "payload");
     }).andRespond(withSuccess(modelResponse(explanation), MediaType.APPLICATION_JSON));
+    server.expect(requestTo("http://ollama:11434/api/chat")).andExpect(request -> {
+      var body = json.readTree(((MockClientHttpRequest) request).getBodyAsString());
+      assertThat(body.at("/messages/0/content").asText())
+          .contains("evaluator in a bounded evaluator-optimizer workflow");
+      assertThat(body.at("/messages/1/content").asText())
+          .contains("Verified evidence JSON", explanation);
+      assertThat(body.at("/tools").size()).isZero();
+    }).andRespond(withSuccess(modelResponse(
+        "{\"evaluation\":\"PASS\",\"feedback\":\"\"}"), MediaType.APPLICATION_JSON));
 
     mvc().perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
             .content(json.writeValueAsString(Map.of("message", question))))
@@ -170,12 +183,12 @@ class GarminChatFlowIT {
     server.verify();
   }
 
-  private static void assertRoutingBranch(JsonNode branch,
+  private static void assertIntentBranch(JsonNode branch,
       String... fields) {
     assertThat(branch.get("additionalProperties").asBoolean()).isFalse();
     assertThat(branch.at("/properties/route/enum/0").asText()).isEqualTo(fields[0]);
     var required = new ArrayList<>(List.of(fields));
-    required.set(0, "route");
+    required.set(0, "outcome");
     assertThat(branch.get("required")).map(field -> field.asText()).containsExactlyElementsOf(
         required);
     var propertyNames = new ArrayList<String>();

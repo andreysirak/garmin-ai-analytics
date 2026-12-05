@@ -5,6 +5,24 @@ parameterized SQL and evidence-checked explanation.
 
 [Chat overview](../README.md) · [Setup](setup.md) · [Verification](testing.md)
 
+## Approved target architecture — December 3, 2026
+
+The [approved Garmin Chat Chain Workflow diagram](../../docs/architecture.md#garmin-chat-workflow) is the design reference, also reproduced in the [chat README](../README.md#approved-target-chain-workflow-and-evaluator-optimizer). This section distinguishes the **target** from the current implementation documented below.
+
+| Target stage | Responsibility |
+| --- | --- |
+| `GarminChatServiceImpl` | Sole application facade: explicit sequence, early exits and request execution boundary |
+| `IntentExtractor`, `IntentValidator`, `IntentRefinement` | LLM intent extraction, deterministic validation, bounded date repair |
+| SQL construction | Trusted catalog and parameter selection, **not** unrestricted model-generated SQL |
+| SQL execution | Existing `MetricAggregationService` and PostgreSQL repository execute fixed read-only parameterized SQL |
+| `EvidenceValidator` | Verify metric identity, exact values, units, dates and measurement coverage |
+| `EvaluatorOptimizer` | Nested generator → grounding → qualitative LLM evaluator → feedback → at most one revision |
+| `ChatCompletion`, `VerifiedSummaryFormatter` | Construct accepted response or safe, evidence-only fallback |
+
+The generator must produce natural language, not only reorder metric identifiers. A qualitative LLM evaluator assesses clarity, relevance and completeness, but a PASS is insufficient without independent factual grounding. Neither a self-reported structured-claim list nor a second LLM judgment alone guarantees that arbitrary prose is grounded. Any unsupported output must fall back safely. Reuse current SQL abstraction boundaries instead of adding a class for each diagram box. Preserve deadlines, cancellation, model-call accounting, request isolation, HTTP contracts, provisional sleep eligibility and SOLID/SRP/DRY/KISS/YAGNI principles.
+
+**Status:** The documented architecture is approved as a target. At the baseline, the application still uses Java regex-based deterministic explanation evaluation and has no dedicated qualitative evaluator LLM. The latter and its model-call cost require implementation and verification; do not present future behavior as already shipped.
+
 ## Analytics selection contract
 
 The model proposes metric, calculation and period fields. Java validates them
@@ -32,7 +50,7 @@ duplicate metrics, incorrect JSON types, contradictory periods
 and invalid/future dates are rejected. The reference date and timezone stay in
 the system message; the question is passed verbatim as the user message.
 
-The Java metric catalog generates the system context before routing.
+The Java metric catalog generates the system context before intent.
 It lists field meaning, units, synonyms, allowed aggregations and limitations
 for the four supported fields. The model should clarify ambiguity without
 querying the database, including questions about work productivity. The service covers
@@ -60,11 +78,17 @@ Each expected calendar day belongs to exactly one category. `expectedDays` is
 the inclusive date count; `summaryDays = expectedDays - missingSummaryDays`.
 `missingDays = missingSummaryDays + missingMetricDays + nullMetricDays`, excluding
 invalid types. Consequently `expectedDays = daysWithData + missingDays + invalidTypeDays`.
-`zeroDays` is a subset of `daysWithData`, not another category. Aggregates use
-numeric readings only; all-unavailable values stay null, including SUM. AVG
-divides by numeric readings, not expected days. `complete()` is true only when
-every expected day has a numeric reading. Partial totals must be labelled
-incomplete in the final answer. No missing reading is replaced with zero.
+`zeroDays` is a subset of `daysWithData`. For daily-summary sleep duration, the
+provisional policy counts numeric zeros in `unconfirmedZeroDays` and negative
+durations in `invalidValueDays`. Both are excluded from sleep calculations and
+remain present in the raw payload and numeric counts. Positive durations are
+eligible daily-summary readings. Overnight sleep confirmation requires different
+evidence. Other metrics continue to include numeric zeros.
+
+`eligibleDays = daysWithData - unconfirmedZeroDays - invalidValueDays`.
+AVG uses the eligible sample size. Every aggregation returns null if no
+eligible readings exist. `complete()` requires an eligible reading for every
+expected day. Incomplete sums are labelled partial.
 
 ### PostgreSQL aggregation
 
@@ -76,8 +100,8 @@ also rejects reversed or oversized ranges before JDBC.
 
 One [fixed SQL template](../backend/src/main/resources/sql/metric-aggregation.sql)
 runs per metric in a short read-only, repeatable-read transaction. Profile,
-inclusive dates, catalog field key, allowed operation and conversion divisor
-are bound parameters; SQL text never comes from the model. Expected calendar
+inclusive dates, catalog field key, allowed operation, conversion divisor and
+positive-reading policy are bound parameters; SQL text never comes from the model. Expected calendar
 dates are left-joined to staging so completely absent summaries remain visible.
 Only JSON numbers are cast, and PostgreSQL performs SUM/AVG/MIN/MAX before
 dividing sleep seconds by 3600. Decimal precision is retained without Java
@@ -128,9 +152,10 @@ The payload below uses synthetic values.
   "aggregation": "AVG",
   "dateRange": {"startDate": "2024-02-26", "endDate": "2024-03-03"},
   "metrics": [{
-    "metric": "sleepingSeconds", "value": 1.5, "unit": "hours",
+    "metric": "sleepingSeconds", "value": 2.25, "unit": "hours",
     "coverage": {
       "expectedDays": 7, "summaryDays": 6, "daysWithData": 3, "zeroDays": 1,
+      "eligibleDays": 2, "unconfirmedZeroDays": 1, "invalidValueDays": 0,
       "missingSummaryDays": 1, "missingMetricDays": 1, "nullMetricDays": 1,
       "invalidTypeDays": 1, "missingDays": 3, "complete": false
     }
@@ -140,21 +165,22 @@ The payload below uses synthetic values.
 
 The explanation prompt contains the original question and the complete
 verified evidence JSON. The evaluator accepts supported factual paraphrases.
-It parses readings and calculation names, checks units and decimal values,
+It parses readings and calculation names, checks units and exact or canonically rounded decimal values,
 resolves the period against the same request reference date, and verifies
 coverage for each metric. It also checks any stated missing or invalid data
-counts. An incomplete total must be labeled partial. A candidate with an
+counts and requires sleep exclusions to be disclosed. Rounded claims must be
+marked as approximate. An incomplete total must be labeled partial. A candidate with an
 extra claim or an omitted fact receives feedback and at most one revision.
 If verification still fails, the application returns a deterministic
 summary. Tool calls end the request with the existing controlled response.
 The checker accepts a limited set of English phrasings. It may reject valid
 wording outside those forms.
 
-A request with no numeric readings returns the existing no-data message
+A request with no eligible readings returns a no-data response
 and selected dates without an explanation turn.
 
 Before each inference turn, `PromptBudget` estimates one token per UTF-8 byte
-of the messages and the routing schema when present.
+of the messages and the intent schema when present.
 It also reserves 512 tokens for template overhead and `chat.responseTokens`
 for output. Oversized questions stop before Ollama and SQL. If the first explanation prompt exceeds the budget, the backend requests a
 shorter question or fewer metrics. If only the revision prompt exceeds the

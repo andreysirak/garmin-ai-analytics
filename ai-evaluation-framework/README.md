@@ -4,8 +4,8 @@ The standalone Java 25 runner evaluates the public Garmin Chat HTTP API or an
 installed Ollama model. It uses Maven, Jackson and the JDK HTTP client. The
 framework has no dependency on the Garmin Chat backend, Spring Boot or Spring AI.
 
-The versioned suite contains 23 synthetic scenarios. There are eight routing
-regressions, twelve explanation regressions and three routing holdouts.
+The versioned suite contains 23 synthetic scenarios. There are eight intent
+regressions, twelve explanation regressions and three intent holdouts.
 [Case catalogue](TEST-CASES.md) · [Technical reference](REFERENCE.md)
 
 ## Run offline checks
@@ -20,7 +20,7 @@ make chat-eval-list
 
 The standalone tests cover the fixture oracle, grading, capture, review,
 comparison and the two HTTP adapters against local stubs. The backend target
-checks production prompts, routing validation, advisor execution and AI flow
+checks production prompts, intent validation, advisor execution and AI flow
 with substituted model responses. The optional SQL target uses a separate
 isolated PostgreSQL instance.
 
@@ -35,8 +35,8 @@ make chat-eval-model EVAL_OUTPUT=data/evaluations/baseline-001
 ```
 
 By default this runs 20 regression scenarios three times (60 requests).
-Use `EVAL_STAGE=routing` or `explanation` for one stage and
-`EVAL_SPLIT=holdout` for reserved routing questions. Keep holdouts out of tuning.
+Use `EVAL_STAGE=intent` or `explanation` for one stage and
+`EVAL_SPLIT=holdout` for reserved intent questions. Keep holdouts out of tuning.
 
 ## Capture a black-box application run
 
@@ -52,7 +52,7 @@ make chat-eval-application EVAL_OUTPUT=data/evaluations/application-001 \
 ```
 
 The acknowledgement records the operator's confirmation of isolation. The
-default run sends eight routing questions three times (24 requests).
+default run sends eight intent questions three times (24 requests).
 The backend queries the synthetic database prepared for this deployment.
 Use the expected synthetic records and observed answer to review facts,
 coverage and behavior. If the evidence is insufficient, leave the affected
@@ -96,7 +96,7 @@ unchanged failure can appear in a clean comparison, so read the status counts.
 | `EVAL_MODEL` | `qwen2.5:1.5b-instruct-q4_K_M` | Installed Ollama model tag |
 | `EVAL_OLLAMA_URL` | `http://127.0.0.1:11434` | Model endpoint |
 | `EVAL_APPLICATION_URL` | `http://127.0.0.1:8081` | Synthetic application endpoint |
-| `EVAL_STAGE` | `all` | Model mode stage, `routing`, `explanation` or `all` |
+| `EVAL_STAGE` | `all` | Model mode stage, `intent`, `explanation` or `all` |
 | `EVAL_SPLIT` | `regression` | `regression`, `holdout` or `all` |
 | `EVAL_REPETITIONS` | `3` | Trials per case, 1 to 20 |
 | `EVAL_TIMEOUT` | `120` | HTTP deadline in seconds, through response body |

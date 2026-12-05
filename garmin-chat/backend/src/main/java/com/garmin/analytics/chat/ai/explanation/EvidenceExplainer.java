@@ -1,11 +1,11 @@
 package com.garmin.analytics.chat.ai.explanation;
 
+import com.garmin.analytics.chat.ai.AnalysisStages;
 import com.garmin.analytics.chat.ai.model.ChatModelExecutor;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.model.QueryEvidence;
 import java.util.Optional;
-import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
@@ -22,21 +22,17 @@ public class EvidenceExplainer {
     this.garminChatPromptFactory = garminChatPromptFactory;
   }
 
-  Optional<Candidate> generateInitial(String question, QueryEvidence evidence,
-      ChatExecutionContext executionContext) {
-    executionContext.check();
-    return generate(garminChatPromptFactory.initialExplanation(question, evidence), executionContext);
+  public Optional<AnalysisStages.Generated> generate(AnalysisStages.Verified verified) {
+    return generate(verified.request().question(), verified.evidence(), null,
+        verified.request().execution())
+        .map(candidate -> new AnalysisStages.Generated(verified, candidate));
   }
 
-  Optional<Candidate> revise(String question, QueryEvidence evidence,
+  public Optional<Candidate> generate(String question, QueryEvidence evidence,
       String feedback, ChatExecutionContext executionContext) {
     executionContext.check();
-    return generate(garminChatPromptFactory.reviseExplanation(question, evidence, feedback),
-        executionContext);
-  }
-
-  // A candidate is absent only when the complete prompt exceeds the context budget.
-  private Optional<Candidate> generate(Prompt prompt, ChatExecutionContext executionContext) {
+    var prompt = garminChatPromptFactory.evaluatedAnalysis(
+        question, evidence, feedback);
     if (!chatModelExecutor.fits(prompt)) {
       return Optional.empty();
     }

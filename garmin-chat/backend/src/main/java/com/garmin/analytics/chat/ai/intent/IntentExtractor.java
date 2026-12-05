@@ -98,7 +98,7 @@ public class IntentExtractor {
   }
 
   private InvalidAnalyticsRequest malformedOutput(Throwable cause) {
-    return new InvalidAnalyticsRequest("The model did not return a valid routing response. "
+    return new InvalidAnalyticsRequest("The model did not return a valid intent response. "
         + "Please try again.", cause);
   }
 }

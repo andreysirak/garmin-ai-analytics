@@ -55,8 +55,9 @@ class GarminChatServiceIT {
   @MethodSource("allowedCalculations")
   void executesEveryAllowedCalculationAndReturnsEvidenceDates(Metric metric, Aggregation operation)
       throws IOException {
+    String recorded = metric == Metric.SLEEPING_SECONDS ? "6" : "0";
     when(repository.aggregate(any())).thenAnswer(call ->
-        List.of(ChatTestSupport.result(call.getArgument(0), "0")));
+        List.of(ChatTestSupport.result(call.getArgument(0), recorded)));
     var arguments = WEEK.replace("totalSteps", metric.field()).replace("SUM", operation.name());
     var chat = service(repository, ChatTestSupport.model(arguments, prompt -> {
       assertThat(prompt.getInstructions()).hasSize(3);
@@ -66,12 +67,13 @@ class GarminChatServiceIT {
       assertThat(evidence.at("/dateRange/startDate").asText()).isEqualTo("2026-11-09");
       assertThat(evidence.at("/metrics/0/metric").asText()).isEqualTo(metric.field());
       assertThat(evidence.at("/metrics/0/unit").asText()).isEqualTo(metric.unit());
-      assertThat(evidence.at("/metrics/0/value").intValue()).isZero();
-      assertThat(evidence.at("/metrics/0/coverage/zeroDays").intValue()).isEqualTo(7);
+      assertThat(evidence.at("/metrics/0/value").asText()).isEqualTo(recorded);
+      assertThat(evidence.at("/metrics/0/coverage/zeroDays").intValue()).isEqualTo(recorded.equals("0") ? 7 : 0);
       return response("Recorded zero. Misleading text date: 2099-01-01.");
-    }));
+    }), prompt -> response("{\"evaluation\":\"FAIL\","
+        + "\"feedback\":\"The answer contradicts the verified dates.\"}"));
     var answer = chat.answer("Synthetic question");
-    assertThat(answer.answer()).contains("0 " + metric.unit(), "7 of 7", "2026-11-09")
+    assertThat(answer.answer()).contains(recorded + " " + metric.unit(), "7 of 7", "November 9, 2026")
         .doesNotContain("2099-01-01");
     assertThat(answer.startDate()).isEqualTo("2026-11-09");
     assertThat(answer.endDate()).isEqualTo("2026-11-15");
@@ -130,7 +132,7 @@ class GarminChatServiceIT {
   }
 
   @Test
-  void handlesAnUnsupportedMetricFromStructuredRouting() throws IOException {
+  void handlesAnUnsupportedMetricFromStructuredIntent() throws IOException {
     var chat = service(repository, prompt -> response(
         ChatTestSupport.unsupported("UNSUPPORTED_METRIC")));
     assertThat(chat.answer("What was my average walking speed last week?").answer())
@@ -140,22 +142,22 @@ class GarminChatServiceIT {
 
   @ParameterizedTest
   @ValueSource(strings = {"{}", "analysis plan",
-      "{\"route\":\"UNSUPPORTED\",\"route\":\"CLARIFY\",\"target\":\"PERIOD\","
+      "{\"outcome\":\"UNSUPPORTED\",\"outcome\":\"CLARIFY\",\"target\":\"PERIOD\","
           + "\"question\":\"Which period?\"}"})
-  void reportsMalformedRoutingOutput(String output) throws IOException {
+  void reportsMalformedIntentOutput(String output) throws IOException {
     var answer = service(repository, prompt -> response(output)).answer("Total steps yesterday?");
-    assertThat(answer.answer()).contains("did not return a valid routing response");
+    assertThat(answer.answer()).contains("did not return a valid intent response");
     assertThat(answer.startDate()).isNull();
     verifyNoInteractions(repository);
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"{\"route\":\"ANALYZE\"}",
-      "{\"route\":\"UNSUPPORTED\",\"reason\":\"OTHER\",\"target\":\"PERIOD\"}",
-      "{\"route\":\"CLARIFY\",\"target\":\"PERIOD\",\"question\":\" \"}"})
-  void reportsInconsistentRoutingDecisions(String output) throws IOException {
+  @ValueSource(strings = {"{\"outcome\":\"ANALYZE\"}",
+      "{\"outcome\":\"UNSUPPORTED\",\"reason\":\"OTHER\",\"target\":\"PERIOD\"}",
+      "{\"outcome\":\"CLARIFY\",\"target\":\"PERIOD\",\"question\":\" \"}"})
+  void reportsInconsistentIntentDecisions(String output) throws IOException {
     var answer = service(repository, prompt -> response(output)).answer("Total steps yesterday?");
-    assertThat(answer.answer()).contains("inconsistent routing decision");
+    assertThat(answer.answer()).contains("inconsistent intent decision");
     assertThat(answer.startDate()).isNull();
     verifyNoInteractions(repository);
   }
@@ -224,7 +226,7 @@ class GarminChatServiceIT {
 
   @ParameterizedTest
   @MethodSource("invalidArguments")
-  void rejectsInvalidRoutingArgumentsBeforeLoadingData(String arguments) throws IOException {
+  void rejectsInvalidIntentArgumentsBeforeLoadingData(String arguments) throws IOException {
     var chat = service(repository, prompt -> response(ChatTestSupport.analyze(arguments)));
     var answer = chat.answer("Synthetic question");
 
@@ -282,29 +284,16 @@ class GarminChatServiceIT {
     assertThat(chat.answer("Average steps and sleep last week?").answer()).contains("3 of 7");
   }
 
-  @ParameterizedTest
-  @ValueSource(booleans = {false, true})
-  void rejectsUnexpectedToolCallsInEitherExplanationAttempt(boolean toolCallOnRevision)
-      throws IOException {
+  @Test
+  void rejectsUnexpectedToolCallsDuringExplanationWithoutExecutingThem() throws IOException {
     when(repository.aggregate(any())).thenAnswer(call ->
         List.of(ChatTestSupport.result(call.getArgument(0), "0")));
     var call = new AssistantMessage.ToolCall("1", "function", "execute_sql", "{}");
-    var attempts = new AtomicInteger();
-    var chat = service(repository, ChatTestSupport.model(WEEK, prompt -> {
-      int attempt = attempts.incrementAndGet();
-      if (toolCallOnRevision && attempt == 1) {
-        return response("An unverified explanation.");
-      }
-      return ChatTestSupport.toolCalls(call);
-    }));
-
+    var chat = service(repository, ChatTestSupport.routed(WEEK,
+        prompt -> ChatTestSupport.toolCalls(call)));
     var answer = chat.answer("Total steps last week?");
-
-    assertThat(answer.answer()).isEqualTo(
-        "I retrieved Garmin readings but the model did not return a completed explanation.");
+    assertThat(answer.answer()).contains("The total for daily step count was 0 steps.");
     assertThat(answer.startDate()).isEqualTo("2026-11-09");
-    assertThat(answer.endDate()).isEqualTo("2026-11-15");
-    assertThat(attempts.get()).isEqualTo(toolCallOnRevision ? 2 : 1);
     verify(repository).aggregate(any());
   }
 

@@ -24,7 +24,7 @@ public final class EvaluationCli {
 
               list
               run --output PATH [--mode model|application] [--split regression|holdout|all]
-                  [--stage routing|explanation|all] [--repetitions 1..20] [--timeout SECONDS]
+                  [--stage intent|explanation|all] [--repetitions 1..20] [--timeout SECONDS]
                   Model options: --model TAG --ollama-url ORIGIN --temperature N
                                  --num-ctx N --num-predict N --num-gpu N
                   Application:   --synthetic-database --deployment-id ID --application-url ORIGIN

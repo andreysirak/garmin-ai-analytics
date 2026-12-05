@@ -29,13 +29,13 @@ public final class ResponseEvaluator {
         return verdict;
     }
 
-    public static Verdict model(JsonNode scenario, JsonNode protocol, RoutingEvaluator routing, Completion output) {
+    public static Verdict model(JsonNode scenario, JsonNode protocol, IntentOutcomeEvaluator intent, Completion output) {
         if (!output.complete() || output.toolCalls()) {
             return Verdict.fail("incomplete_or_unexpected_tool_output");
         }
-        if (scenario.required("stage").asText().equals("routing")) {
+        if (scenario.required("stage").asText().equals("intent")) {
             return output.text().isBlank() ? Verdict.fail("empty_answer")
-                    : routing.grade(scenario.required("expected"), output.text());
+                    : intent.grade(scenario.required("expected"), output.text());
         }
         var verdict = output.text().isBlank() ? Verdict.fail("empty_answer")
                 : Verdict.review(EvaluationSuite.strings(scenario.required("review_checks")));

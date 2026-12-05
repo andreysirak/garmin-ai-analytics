@@ -14,11 +14,10 @@ import com.garmin.analytics.chat.ai.model.ChatModelTurnAdvisor;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
-import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.config.OllamaChatConfiguration;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
-import com.garmin.analytics.chat.execution.ChatRequestExecutor;
+import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.model.QueryEvidence;
 import com.garmin.analytics.chat.model.QueryIntent;
 import java.nio.file.Files;
@@ -32,7 +31,6 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -60,7 +58,7 @@ class ProductionEvaluationContractIT {
       var frozen = JSON.readTree(input);
       var intentPrompt = prompts.intentExtraction("Total steps yesterday?", REFERENCE);
       assertThat(intentPrompt.getSystemMessage().getText())
-          .isEqualTo(frozen.get("routing_system").asText()
+          .isEqualTo(frozen.get("intent_system").asText()
               .replace("${reference_date}", REFERENCE.toString())
               .replace("${timezone}", PROPERTIES.timezone().toString())
               .replace("${max_query_days}", Integer.toString(PROPERTIES.maxQueryDays())));
@@ -68,13 +66,13 @@ class ProductionEvaluationContractIT {
       var chatClient = client(configuration, prompt -> {
         var options = (OllamaChatOptions) prompt.getOptions();
         assertThat(JSON.<JsonNode>valueToTree(options.getFormat()))
-            .isEqualTo(frozen.get("routing_schema"));
+            .isEqualTo(frozen.get("intent_schema"));
         assertThat(options.getInternalToolExecutionEnabled()).isFalse();
         return response("synthetic");
       }, new ChatDiagnostics(JSON));
       var modelExecutor = configuration.intentModelExecutor(
           chatClient, PROPERTIES, new PromptBudget(PROPERTIES));
-      executor().execute(context -> modelExecutor.call(intentPrompt, context));
+      modelExecutor.call(intentPrompt, requestContext());
 
       var evidence = JSON.readValue("""
           {"aggregation":"SUM","dateRange":{"startDate":"2026-11-09","endDate":"2026-11-15"},
@@ -102,7 +100,7 @@ class ProductionEvaluationContractIT {
         ZoneOffset.UTC);
     var validator = new IntentValidator(PROPERTIES, clock);
     String rolling = """
-        {"route":"ANALYZE","selection":{"metrics":["totalSteps"],"aggregation":"SUM",
+        {"outcome":"ANALYZE","selection":{"metrics":["totalSteps"],"aggregation":"SUM",
          "period":{"type":"LAST_N_DAYS","days":7}}}
         """;
     var analysis = (AnalyticalIntent.Analyze) extract(rolling, validator, diagnostics);
@@ -110,9 +108,9 @@ class ProductionEvaluationContractIT {
     var range = analysis.query().range();
     assertThat(range.startDate()).isEqualTo(LocalDate.of(2026, 11, 12));
     assertThat(range.endDate()).isEqualTo(LocalDate.of(2026, 11, 18));
-    for (String invalid : List.of("{\"route\":\"CLARIFY\",\"route\":\"ANALYZE\"}",
-        "{\"route\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":42}",
-        "{\"route\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":false}",
+    for (String invalid : List.of("{\"outcome\":\"CLARIFY\",\"outcome\":\"ANALYZE\"}",
+        "{\"outcome\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":42}",
+        "{\"outcome\":\"CLARIFY\",\"target\":\"METRIC\",\"question\":false}",
         rolling.replace("totalSteps", "restingHeartRate"), rolling.replace("days\":7", "days\":32"),
         rolling.replace("ANALYZE", "TREND"),
         rolling.replace("\"metrics\":", "\"operation\":\"TREND\",\"metrics\":"),
@@ -131,38 +129,23 @@ class ProductionEvaluationContractIT {
          "coverage":{"expectedDays":7,"missingSummaryDays":0,"missingMetricDays":0,"nullMetricDays":0,
          "invalidTypeDays":0,"daysWithData":7,"zeroDays":0}}]}
         """, QueryEvidence.class);
-    var question = "Total steps last week?";
-    var base = prompts.analysis(question, evidence);
-    var initial = prompts.initialExplanation(question, evidence);
-    var revision = prompts.reviseExplanation(question, evidence, "Return all facts.");
-    var initialSystem = base.getSystemMessage().getText() + "\n" + """
-        Report each requested metric with its calculation, exact value and unit, or say it has no
-        numeric readings. State the number of days with data out of the expected days for each metric.
-        Label incomplete totals as partial. State the verified period using ISO dates or its exact
-        relative name. Use short factual sentences. Avoid introductions, advice and inferences.
-        For example, say “Your average resting heart rate was [value] bpm [period], with data
-        available for [observed] of [expected] days.” Replace the placeholders with evidence.
-        For steps averages, “You averaged [value] steps per day [period]” also works.
-        """;
-    assertThat(initial.getInstructions()).containsExactly(new SystemMessage(initialSystem),
-        base.getUserMessage(), base.getInstructions().getLast());
-    assertThat(revision.getInstructions()).containsExactly(
-        new SystemMessage(initialSystem + "\nExplanation evaluation feedback: Return all facts."),
-        base.getUserMessage(), base.getInstructions().getLast());
-
+    var base = prompts.analysis("Total steps last week?", evidence);
+    var runtime = prompts.evaluatedAnalysis("Total steps last week?", evidence, "Return all facts.");
+    assertThat(runtime.getInstructions().getLast()).isEqualTo(base.getInstructions().getLast());
+    assertThat(runtime.getUserMessage()).isEqualTo(base.getUserMessage());
+    assertThat(runtime.getSystemMessage().getText())
+        .startsWith(base.getSystemMessage().getText())
+        .contains("verified period", "Return all facts.");
     var configuration = new OllamaChatConfiguration();
     var chatClient = client(configuration, prompt -> {
       var options = (OllamaChatOptions) prompt.getOptions();
       assertThat(options.getInternalToolExecutionEnabled()).isFalse();
       assertThat(options.getFormat()).isNull();
-      assertThat(options.getNumPredict()).isEqualTo(PROPERTIES.responseTokens());
       return response("synthetic");
     }, new ChatDiagnostics(JSON));
     var modelExecutor = configuration.explanationModelExecutor(
         chatClient, PROPERTIES, new PromptBudget(PROPERTIES));
-    for (var runtime : List.of(initial, revision)) {
-      executor().execute(context -> modelExecutor.call(runtime, context));
-    }
+    modelExecutor.call(runtime, requestContext());
   }
 
   private AnalyticalIntent extract(String text, IntentValidator validator,
@@ -174,8 +157,8 @@ class ProductionEvaluationContractIT {
     var extractor = new IntentExtractor(modelExecutor,
         () -> ChatModelAvailability.Status.AVAILABLE, prompts, JSON);
     var referenceDate = validator.referenceDate();
-    return executor().execute(context ->
-        validator.validate(extractor.extract("Routing replay", referenceDate, context), referenceDate));
+    var output = extractor.extract("Intent replay", referenceDate, requestContext());
+    return validator.validate(output, referenceDate);
   }
 
   private static ChatClient client(OllamaChatConfiguration configuration, ChatModel chatModel,
@@ -188,8 +171,8 @@ class ProductionEvaluationContractIT {
     return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
   }
 
-  private static ChatRequestExecutor executor() {
-    return new ChatRequestExecutor(new ChatExecutionProperties(Duration.ofSeconds(10)));
+  private static ChatExecutionContext requestContext() {
+    return new ChatExecutionContext(System.nanoTime() + Duration.ofSeconds(10).toNanos());
   }
 
   private static ClassPathResource prompt(String name) {

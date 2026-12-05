@@ -39,7 +39,7 @@ class ChainWorkflowRefinementIT {
   private static final String COMPLETE = INCOMPLETE.replace("\"2026-11-09\"}",
       "\"2026-11-09\",\"endDate\":\"2026-11-15\"}");
   private static final String VERIFIED = "Total for daily step count: 300 steps. "
-      + "Coverage: 7 of 7 days with numeric data.\n"
+      + "Coverage: 7 of 7 days.\n"
       + "Period: 2026-11-09 through 2026-11-15 (inclusive).";
 
   private static final String PARAPHRASED_TOTAL = "You recorded a total of 300 steps last week, "
@@ -68,16 +68,24 @@ class ChainWorkflowRefinementIT {
       assertThat(verifiedExplanation(prompt)).isEqualTo(VERIFIED);
       if (instructions.contains("Explanation evaluation feedback:")) {
         events.add("revise");
-        assertThat(instructions).contains("Remove unsupported claims")
+        assertThat(instructions).contains("remove unsupported claims")
             .doesNotContain("Miracle treatment", "900");
         return response(PARAPHRASED_TOTAL);
       }
       events.add("explain");
       return response("900 steps. Miracle treatment.");
+    }, prompt -> {
+      events.add("evaluate");
+      var candidate = prompt.getUserMessage().getText();
+      if (candidate.contains("900 steps. Miracle treatment.")) {
+        return response("{\"evaluation\":\"NEEDS_IMPROVEMENT\","
+            + "\"feedback\":\"remove unsupported claims\"}");
+      }
+      return response("{\"evaluation\":\"PASS\",\"feedback\":\"\"}");
     });
 
     var answer = chat.answer(QUESTION);
-    assertThat(events).containsExactly("extract", "repair", "aggregate", "explain", "revise");
+    assertThat(events).containsExactly("extract", "repair", "aggregate", "explain", "evaluate", "revise", "evaluate");
     assertThat(answer.answer()).isEqualTo(PARAPHRASED_TOTAL);
     assertThat(answer.startDate()).isEqualTo("2026-11-09");
     assertThat(answer.endDate()).isEqualTo("2026-11-15");
@@ -148,7 +156,7 @@ class ChainWorkflowRefinementIT {
       return response(analyze(INCOMPLETE.replace("SUM", "CORRELATION")));
     });
     assertThat(chat.answer("Correlate steps and sleep from 2026-11-09?").answer())
-        .contains("did not return a valid routing response");
+        .contains("did not return a valid intent response");
     assertThat(calls.get()).isOne();
     verifyNoInteractions(repository);
   }
@@ -162,7 +170,7 @@ class ChainWorkflowRefinementIT {
         List.of(ChatTestSupport.result(call.getArgument(0), "300")));
     var attempts = new AtomicInteger();
     var chat = service(repository, ChatTestSupport.model(WEEK, prompt -> {
-      assertThat(attempts.incrementAndGet()).isLessThanOrEqualTo(2);
+      assertThat(attempts.incrementAndGet()).isLessThanOrEqualTo(failure.equals("empty") ? 1 : 2);
       String bad = switch (failure) {
         case "wrong-unit" -> VERIFIED.replace("300 steps", "300 miles");
         case "wrong-date" -> VERIFIED.replace("2026-11-15", "2026-11-16");
@@ -173,10 +181,13 @@ class ChainWorkflowRefinementIT {
         default -> throw new AssertionError("Unexpected test case");
       };
       return response(bad);
-    }));
+    }), prompt -> response("{\"evaluation\":\"NEEDS_IMPROVEMENT\","
+        + "\"feedback\":\"Correct the answer using the evidence.\"}"));
 
-    assertThat(chat.answer("Total steps last week?").answer()).isEqualTo(VERIFIED);
-    assertThat(attempts.get()).isEqualTo(2);
+    assertThat(chat.answer("Total steps last week?").answer())
+        .isEqualTo("From November 9, 2026 through November 15, 2026:\n"
+            + "The total for daily step count was 300 steps.");
+    assertThat(attempts.get()).isEqualTo(failure.equals("empty") ? 1 : 2);
     verify(repository).aggregate(any());
   }
 
@@ -207,7 +218,9 @@ class ChainWorkflowRefinementIT {
         Thread.currentThread().interrupt();
       }
       return response("A response arriving after timeout");
-    }, () -> Status.AVAILABLE, PROPERTIES, Duration.ofSeconds(2));
+    }, () -> Status.AVAILABLE, PROPERTIES, Duration.ofSeconds(2),
+        prompt -> response("{\"evaluation\":\"NEEDS_IMPROVEMENT\","
+            + "\"feedback\":\"Revise the answer.\"}"));
 
     assertThatThrownBy(() -> chat.answer(QUESTION)).isInstanceOf(ChatRequestTimeoutException.class);
     assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();

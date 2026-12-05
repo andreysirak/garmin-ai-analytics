@@ -19,12 +19,48 @@ import com.garmin.analytics.chat.support.ChatTestSupport.AggregationLoader;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.dao.DataAccessResourceFailureException;
 
 class ChatDiagnosticsIT {
+
+  @Test
+  void optedInInfoPayloadLoggingIncludesQuestionEvidenceModelTextAndFinalAnswer()
+      throws Exception {
+    try (var payload = new Capture("com.garmin.analytics.chat.diagnostics.ChatDiagnostics",
+        Level.INFO)) {
+      var diagnostics = new com.garmin.analytics.chat.diagnostics.ChatDiagnostics(
+          ChatTestSupport.JSON, true);
+      diagnostics.record("model_request", java.util.Map.of("question", "private question\\nline"));
+      diagnostics.record("sql_evidence", java.util.Map.of("value", 123));
+      diagnostics.record("model_response", java.util.Map.of("answer", "private answer"));
+      new com.garmin.analytics.chat.ai.ChatCompletion(diagnostics).analysis(
+          "final answer", null);
+      assertThat(payload.text()).contains("chat_payload event=model_request",
+          "chat_payload event=sql_evidence", "chat_payload event=model_response",
+          "chat_payload event=final_answer", "private question\\\\nline",
+          "private answer", "final answer", "123");
+      assertThat(payload.events.list).allSatisfy(event ->
+          assertThat(event.getFormattedMessage()).doesNotContain("\n"));
+    }
+  }
+
+  @Test
+  void infoPayloadLoggingIsDisabledByDefault() {
+    try (var payload = new Capture("com.garmin.analytics.chat.diagnostics.ChatDiagnostics",
+        Level.INFO)) {
+      var diagnostics = new com.garmin.analytics.chat.diagnostics.ChatDiagnostics(
+          ChatTestSupport.JSON);
+      diagnostics.record("model_request", java.util.Map.of("question", "private question"));
+      assertThat(payload.text()).doesNotContain("private question", "chat_payload");
+    }
+  }
 
   @Test
   void correlatesBothCallsAndSqlWithoutLoggingQuestionOrModelText() throws Exception {
@@ -49,13 +85,78 @@ class ChatDiagnosticsIT {
       assertThat(normal.events.list).allSatisfy(event ->
           assertThat(event.getMDCPropertyMap())
               .containsEntry("chatRequestId", requestIds.getFirst()));
-      assertThat(normal.text()).contains("model_started turn=1", "model_completed turn=2",
-          "sql_completed", "chat_completed model_calls=2",
+      assertThat(normal.text()).contains("model_started turn=1", "model_completed turn=3",
+          "sql_completed", "chat_completed model_calls=3",
+          "chat_stage stage=sql outcome=PASS",
+          "chat_stage stage=evidence_validation outcome=PASS",
+          "chat_stage stage=generation outcome=COMPLETE",
+          "chat_stage stage=evaluation outcome=PASS",
+          "chat_stage stage=completion outcome=ANALYZED",
+          "chat_explanation_evaluation attempt=1 outcome=PASS",
           "chat_route_selected route=Analyze", "chat_completion status=analyzed",
           "elapsed_ms=", "prompt_sha256=",
           "prompt_tokens=null", "completion_tokens=null")
           .doesNotContain("private user question", "123 steps", "2026-11-09");
       assertThat(trace.events.list).isEmpty();
+    }
+  }
+
+  @Test
+  void overlappingRequestsKeepCorrelationAndModelCallTotalsSeparate() throws Exception {
+    try (var normal = new Capture("com.garmin.analytics.chat", Level.INFO)) {
+      var routingStarted = new CountDownLatch(2);
+      var workerIds = new ConcurrentHashMap<String, String>();
+      var chat = service((AggregationLoader) query -> List.of(result(query, "123")), prompt -> {
+        var question = prompt.getUserMessage().getText();
+        assertThat(Thread.currentThread().isVirtual()).isTrue();
+        if (ChatTestSupport.isIntentRequest(prompt)) {
+          workerIds.put(question, MDC.get("chatRequestId"));
+          routingStarted.countDown();
+          try {
+            assertThat(routingStarted.await(5, TimeUnit.SECONDS)).isTrue();
+          } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(interrupted);
+          }
+          return response(question.equals("Clarify") ? ChatTestSupport.clarify("METRIC", "Metric?")
+              : ChatTestSupport.analyze(WEEK));
+        }
+        assertThat(MDC.get("chatRequestId")).isEqualTo(workerIds.get(question));
+        return response(ChatTestSupport.verifiedExplanation(prompt));
+      });
+
+      var clarify = new FutureTask<>(() -> {
+        try (var correlation = MDC.putCloseable("chatRequestId", "outer-clarify")) {
+          var answer = chat.answer("Clarify");
+          assertThat(MDC.get("chatRequestId")).isEqualTo("outer-clarify");
+          return answer;
+        }
+      });
+      var analyze = new FutureTask<>(() -> {
+        var answer = chat.answer("Analyze");
+        assertThat(MDC.get("chatRequestId")).isNull();
+        return answer;
+      });
+      Thread.startVirtualThread(clarify);
+      Thread.startVirtualThread(analyze);
+      assertThat(clarify.get(10, TimeUnit.SECONDS).startDate()).isNull();
+      assertThat(analyze.get(10, TimeUnit.SECONDS).startDate()).isNotNull();
+
+      var clarifyId = workerIds.get("Clarify");
+      var analyzeId = workerIds.get("Analyze");
+      assertThat(clarifyId).isNotBlank().isNotEqualTo("outer-clarify").isNotEqualTo(analyzeId);
+      assertThat(analyzeId).isNotBlank();
+      assertThat(normal.events.list)
+          .filteredOn(event -> event.getFormattedMessage().startsWith("chat_completed"))
+          .hasSize(2)
+          .anySatisfy(event -> {
+            assertThat(event.getMDCPropertyMap()).containsEntry("chatRequestId", clarifyId);
+            assertThat(event.getFormattedMessage()).startsWith("chat_completed model_calls=1 ");
+          })
+          .anySatisfy(event -> {
+            assertThat(event.getMDCPropertyMap()).containsEntry("chatRequestId", analyzeId);
+            assertThat(event.getFormattedMessage()).startsWith("chat_completed model_calls=3 ");
+          });
     }
   }
 

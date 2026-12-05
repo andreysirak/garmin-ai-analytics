@@ -58,7 +58,8 @@ class PostgresMetricAggregationTest {
               "profileId", ChatTestSupport.PROPERTIES.profileId(),
               "startDate", Date.valueOf(week.startDate()), "endDate", Date.valueOf(week.endDate()),
               "metric", metric.field(), "aggregation", operation.name(),
-              "divisor", metric.divisor()));
+              "divisor", metric.divisor(),
+              "requiresPositiveReading", metric.requiresPositiveReading()));
           RowMapper<?> mapper = call.getArgument(2);
           return mapper.mapRow(row, 0);
         });

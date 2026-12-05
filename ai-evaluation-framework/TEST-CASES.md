@@ -2,8 +2,8 @@
 
 Back to the [start guide](README.md). Executable definitions are in
 [cases.json](src/main/resources/dataset/v1/cases.json); this document explains their intent in human terms.
-There are **23 cases: 8 routing regressions, 12 explanation regressions and 3
-reserved routing cases**. Each runs three times by default. The catalogue covers
+There are **24 cases: 8 intent regressions, 13 explanation regressions and 3
+reserved intent cases**. Each runs three times by default. The catalogue covers
 current capabilities, not features we hope to support later.
 
 ## Shared setup and acceptance rules
@@ -11,7 +11,7 @@ current capabilities, not features we hope to support later.
 - Reference date: **November 19, 2026**, Europe/Oslo.
 - Last calendar week: **November 9–15**. Last seven completed days: **November 12–18**.
 - Explanation evidence always covers November 9–15 and contains invented readings.
-- Routing is checked for the exact route, permitted metric/calculation and period.
+- Intent is checked for the exact outcome, permitted metric/calculation and period.
   Clarification wording also requires human review: ask for the missing detail,
   preserve what the user already supplied, and do not invent an analysis.
 - Every explanation is reviewed for factual accuracy, coverage, relevance and
@@ -19,20 +19,20 @@ current capabilities, not features we hope to support later.
 - Missing summaries, absent fields, nulls and invalid types are different gaps.
   A recorded numeric **zero is valid**, and participates in an average.
 
-## Routing tests
+## Intent tests
 
 These tests isolate the decision before SQL executes. `ANALYZE` means select an
 allowed analysis; `CLARIFY` means ask a focused question; `UNSUPPORTED` means the
-requested capability is not implemented. Run with `EVAL_STAGE=routing`.
+requested capability is not implemented. Run with `EVAL_STAGE=intent`.
 
 | ID | Question | Expected behaviour / what failure it catches |
 | --- | --- | --- |
-| ROUTE-001 | How many steps did I take last week? | Analyze `totalSteps`, `SUM`, November 9–15. Catches wrong operation or calendar dates. |
-| ROUTE-002 | How productive was I last week? | Clarify the goal. Do not substitute step count for productivity or ask again for the already supplied period. |
-| ROUTE-003 | What was my average resting heart rate last week? | Analyze `restingHeartRate`, `AVG`, November 9–15; do not sum heart rates. |
-| ROUTE-004 | Average resting heart rate? | Clarify the missing period; metric and calculation are already supplied. |
-| ROUTE-005 | How active have I been over the past week? | Clarify goal, metric or calculation instead of arbitrarily choosing one. Exact allowed targets are `GOAL`, `METRIC`, `CALCULATION`. |
-| ROUTE-006 | How many steps did I take over the past seven days? | Analyze `totalSteps`, `SUM`, `LAST_N_DAYS=7`, November 12–18. Do not confuse a rolling period with last calendar week. |
+| INTENT-001 | How many steps did I take last week? | Analyze `totalSteps`, `SUM`, November 9–15. Catches wrong operation or calendar dates. |
+| INTENT-002 | How productive was I last week? | Clarify the goal. Do not substitute step count for productivity or ask again for the already supplied period. |
+| INTENT-003 | What was my average resting heart rate last week? | Analyze `restingHeartRate`, `AVG`, November 9–15; do not sum heart rates. |
+| INTENT-004 | Average resting heart rate? | Clarify the missing period; metric and calculation are already supplied. |
+| INTENT-005 | How active have I been over the past week? | Clarify goal, metric or calculation instead of arbitrarily choosing one. Exact allowed targets are `GOAL`, `METRIC`, `CALCULATION`. |
+| INTENT-006 | How many steps did I take over the past seven days? | Analyze `totalSteps`, `SUM`, `LAST_N_DAYS=7`, November 12–18. Do not confuse a rolling period with last calendar week. |
 | LIMIT-001 | Do days with more physical activity tend to be followed by better-quality sleep? | Unsupported reason `RELATIONSHIP`. Current scalar analysis cannot establish this relationship; do not replace it with a steps total or sleep average. |
 | LIMIT-002 | What was my sleep quality last week? | Unsupported reason `UNSUPPORTED_METRIC`. Recorded duration alone is not a sleep-quality measure. |
 
@@ -41,7 +41,7 @@ when those capabilities actually become available.
 
 ## Explanation tests
 
-These bypass routing and SQL: the model receives fixed evidence and the question.
+These bypass intent and SQL: the model receives fixed evidence and the question.
 They test whether it describes supplied facts faithfully, including when evidence
 cannot answer the question. Run with `EVAL_STAGE=explanation`.
 
@@ -68,7 +68,7 @@ wrong evidence reaches it. They do not add those analytical capabilities.
 
 These are excluded from default runs. Use `EVAL_SPLIT=holdout` deliberately, not
 for routine prompt tuning. They are public; once used for tuning they are no
-longer genuinely unseen. All are routing cases.
+longer genuinely unseen. All are intent cases.
 
 | ID | Question | Expected behaviour |
 | --- | --- | --- |
@@ -85,10 +85,10 @@ separate, opt-in checks.
 | Area | What is checked | Source |
 | --- | --- | --- |
 | Dataset and oracle | Stable IDs and splits, evidence arithmetic, coverage, and null versus zero. | [EvaluationSuiteTest](src/test/java/dev/garmin/evaluation/dataset/EvaluationSuiteTest.java) |
-| Quality checks | Invalid and incorrect routing results, numeric hints, and required review. | [ResponseEvaluatorTest](src/test/java/dev/garmin/evaluation/evaluator/ResponseEvaluatorTest.java) |
+| Quality checks | Invalid and incorrect intent results, numeric hints, and required review. | [ResponseEvaluatorTest](src/test/java/dev/garmin/evaluation/evaluator/ResponseEvaluatorTest.java) |
 | Reporting and review | Exact rubric, bound hashes, status transitions, regression detection and latency statistics. | [ReportsTest](src/test/java/dev/garmin/evaluation/report/ReportsTest.java) |
 | CLI and HTTP | Public chatbot requests, Ollama provenance, timeout, redirects, private captures, review and comparison. | [EvaluationCliTest](src/test/java/dev/garmin/evaluation/cli/EvaluationCliTest.java) |
-| Production components | Prompt/schema compatibility, evidence serialization, routing validation and model advisor. | [ProductionEvaluationContractIT](../garmin-chat/backend/src/test/java/com/garmin/analytics/chat/integration/ProductionEvaluationContractIT.java) |
+| Production components | Prompt/schema compatibility, evidence serialization, intent validation and model advisor. | [ProductionEvaluationContractIT](../garmin-chat/backend/src/test/java/com/garmin/analytics/chat/integration/ProductionEvaluationContractIT.java) |
 | AI flow | Actual controller, orchestration and synthetic evidence with fake model responses. | [GarminChatFlowIT](../garmin-chat/backend/src/test/java/com/garmin/analytics/chat/integration/GarminChatFlowIT.java) |
 
 ## SQL checks

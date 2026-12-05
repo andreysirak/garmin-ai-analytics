@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.garmin.analytics.chat.ai.ChatCompletion;
 import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer;
 import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer;
-import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator;
 import com.garmin.analytics.chat.ai.intent.IntentExtractor;
 import com.garmin.analytics.chat.ai.intent.IntentRefinement;
 import com.garmin.analytics.chat.ai.intent.IntentValidator;
@@ -19,7 +18,6 @@ import com.garmin.analytics.chat.config.ChatExecutionProperties;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.config.OllamaChatConfiguration;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
-import com.garmin.analytics.chat.execution.ChatRequestExecutor;
 import com.garmin.analytics.chat.model.DailySummary;
 import com.garmin.analytics.chat.model.DataCoverage;
 import com.garmin.analytics.chat.model.MetricAggregation;
@@ -37,9 +35,11 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -72,8 +72,25 @@ public final class ChatTestSupport {
   }
 
   public static GarminChatService service(DailySummaryRepository repository, ChatModel model,
+      java.util.function.Function<Prompt, ChatResponse> judge) throws IOException {
+    return service(repository, model, () -> ChatModelAvailability.Status.AVAILABLE,
+        PROPERTIES, Duration.ofSeconds(10), judge);
+  }
+
+  public static GarminChatService service(DailySummaryRepository repository, ChatModel model,
       ChatModelAvailability availability, GarminChatProperties properties, Duration timeout)
       throws IOException {
+    return service(repository, model, availability, properties, timeout,
+        prompt -> response("{\"evaluation\":\"PASS\",\"feedback\":\"\"}"));
+  }
+
+  /** Existing generation fixtures receive a passing synthetic verdict; targeted tests
+   *  override the judge to exercise revisions, rejection and fallback. */
+  public static GarminChatService service(DailySummaryRepository repository, ChatModel model,
+      ChatModelAvailability availability, GarminChatProperties properties, Duration timeout,
+      java.util.function.Function<Prompt, ChatResponse> judge) throws IOException {
+    ChatModel fixtureModel = prompt -> isQualityRequest(prompt)
+        ? judge.apply(prompt) : model.call(prompt);
     var budget = new PromptBudget(properties);
     var prompts = new GarminChatPromptFactory(properties,
         new ClassPathResource("prompts/garmin-chat-system.txt"),
@@ -82,20 +99,20 @@ public final class ChatTestSupport {
         new ClassPathResource("prompts/garmin-answer-instructions.txt"));
     var diagnostics = new ChatDiagnostics(JSON);
     var configuration = new OllamaChatConfiguration();
-    var chatClient = configuration.garminChatClient(ChatClient.builder(model),
+    var chatClient = configuration.garminChatClient(ChatClient.builder(fixtureModel),
         new ChatModelTurnAdvisor(properties, diagnostics));
-    var completion = new ChatCompletion();
+    var completion = new ChatCompletion(diagnostics);
     var intentModelExecutor = configuration.intentModelExecutor(chatClient, properties, budget);
     var extractor = new IntentExtractor(intentModelExecutor, availability, prompts, JSON);
     var validator = new IntentValidator(properties, CLOCK);
     var explanationModelExecutor =
         configuration.explanationModelExecutor(chatClient, properties, budget);
     var explainer = new EvidenceExplainer(explanationModelExecutor, prompts);
-    var evaluator = new EvaluatorOptimizer(new ExplanationEvaluator(), explainer);
-    return new GarminChatServiceImpl(new ChatRequestExecutor(new ChatExecutionProperties(timeout)),
+    var evaluator = new EvaluatorOptimizer(explanationModelExecutor, prompts, JSON, explainer);
+    return new GarminChatServiceImpl(new ChatExecutionProperties(timeout),
         extractor, validator, new IntentRefinement(extractor, validator),
         new MetricAggregationService(repository, diagnostics), new EvidenceValidator(diagnostics),
-        evaluator, completion);
+        explainer, evaluator, completion);
   }
 
   public static String verifiedExplanation(Prompt prompt) {
@@ -104,10 +121,38 @@ public final class ChatTestSupport {
       QueryEvidence evidence = JSON.readerFor(QueryEvidence.class)
           .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
           .readValue(toolEvidence(prompt));
-      return new ChatCompletion().fallback(evidence).answer();
+      return verifiedExplanation(evidence);
     } catch (IOException failure) {
       throw new AssertionError("Missing verified evidence", failure);
     }
+  }
+
+  public static String verifiedExplanation(QueryEvidence evidence) {
+    return evidence.metrics().stream().map(metric -> {
+      var coverage = metric.coverage();
+      var name = QueryIntent.Metric.fromField(metric.metric()).orElseThrow().meaning();
+      var operation = switch (evidence.aggregation()) {
+        case SUM -> coverage.complete() ? "Total" : "Partial total";
+        case AVG -> "Average";
+        case MIN -> "Minimum";
+        case MAX -> "Maximum";
+      };
+      var reading = metric.value() == null ? "No eligible readings for " + name
+          : operation + " for " + name + ": " + metric.value().stripTrailingZeros().toPlainString()
+              + " " + metric.unit();
+      var exclusions = new ArrayList<String>();
+      if (coverage.unconfirmedZeroDays() > 0) {
+        exclusions.add(coverage.unconfirmedZeroDays() + " unconfirmed zero-duration readings excluded");
+      }
+      if (coverage.invalidValueDays() > 0) {
+        exclusions.add(coverage.invalidValueDays() + " negative durations excluded");
+      }
+      return reading + ". Coverage: " + coverage.eligibleDays() + " of "
+          + coverage.expectedDays() + " days"
+          + (exclusions.isEmpty() ? "" : " (" + String.join(", ", exclusions) + ")") + ".";
+    }).collect(Collectors.joining("\n", "", "\nPeriod: "
+        + evidence.dateRange().startDate() + " through " + evidence.dateRange().endDate()
+        + " (inclusive)."));
   }
 
   public static ChatModel model(String arguments, Function<Prompt, ChatResponse> answer) {
@@ -118,21 +163,27 @@ public final class ChatTestSupport {
     return prompt -> isIntentRequest(prompt) ? response(analyze(selection)) : model.call(prompt);
   }
 
+  public static boolean isQualityRequest(Prompt prompt) {
+    return prompt.getSystemMessage() != null
+        && prompt.getSystemMessage().getText()
+            .contains("You are the evaluator in a bounded evaluator-optimizer workflow.");
+  }
+
   public static boolean isIntentRequest(Prompt prompt) {
     return prompt.getOptions() instanceof OllamaChatOptions options && options.getFormat() != null;
   }
 
   public static String analyze(String selection) {
-    return "{\"route\":\"ANALYZE\",\"selection\":" + selection + "}";
+    return "{\"outcome\":\"ANALYZE\",\"selection\":" + selection + "}";
   }
 
   public static String clarify(String target, String question) {
-    return JSON.createObjectNode().put("route", "CLARIFY").put("target", target)
+    return JSON.createObjectNode().put("outcome", "CLARIFY").put("target", target)
         .put("question", question).toString();
   }
 
   public static String unsupported(String reason) {
-    return JSON.createObjectNode().put("route", "UNSUPPORTED").put("reason", reason).toString();
+    return JSON.createObjectNode().put("outcome", "UNSUPPORTED").put("reason", reason).toString();
   }
 
   public static ChatResponse toolCall(String arguments) {

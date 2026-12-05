@@ -15,12 +15,12 @@ class EvaluationSuiteTest {
     @Test
     void preservesAllIdsAndSplits() throws Exception {
         var suite = EvaluationSuite.load();
-        var expected = Stream.of(ids("ROUTE", 6), ids("LIMIT", 2), ids("HOLDOUT", 3), ids("ANSWER", 12))
+        var expected = Stream.of(ids("INTENT", 6), ids("LIMIT", 2), ids("HOLDOUT", 3), ids("ANSWER", 13))
                 .flatMap(stream -> stream).toList();
         assertEquals(expected, suite.cases().stream().map(c -> c.get("id").asText()).toList());
-        assertEquals(20, suite.select("regression", "all").size());
-        assertEquals(8, suite.select("regression", "routing").size());
-        assertEquals(12, suite.select("regression", "explanation").size());
+        assertEquals(21, suite.select("regression", "all").size());
+        assertEquals(8, suite.select("regression", "intent").size());
+        assertEquals(13, suite.select("regression", "explanation").size());
         assertEquals(3, suite.select("holdout", "all").size());
         assertThrows(IllegalArgumentException.class, () -> suite.select("holdout", "explanation"));
     }
@@ -51,6 +51,18 @@ class EvaluationSuiteTest {
     }
 
     @Test
+    void derivesEligibleSleepEvidenceWithoutCountingUnconfirmedZerosInTheAverage() throws Exception {
+        var suite = EvaluationSuite.load();
+        var scenario = suite.select("regression", "explanation").getLast();
+        var metric = metric(scenario, suite);
+        assertEquals(0, metric.get("value").decimalValue().compareTo(new BigDecimal("8.0325")));
+        assertEquals(7, metric.at("/coverage/daysWithData").asInt());
+        assertEquals(4, metric.at("/coverage/eligibleDays").asInt());
+        assertEquals(3, metric.at("/coverage/unconfirmedZeroDays").asInt());
+        assertFalse(metric.at("/coverage/complete").asBoolean());
+    }
+
+    @Test
     void rejectsDuplicateCaseIds() throws Exception {
         var document = EvaluationSuite.readFixture("cases.json");
         ((ObjectNode) document.at("/cases/1")).put("id", document.at("/cases/0/id").asText());
@@ -61,9 +73,9 @@ class EvaluationSuiteTest {
     void includesVersionedSchemaAndSyntheticEvidenceInModelPrompts() throws Exception {
         var suite = EvaluationSuite.load();
         var fixtures = PromptFixtures.load();
-        var route = fixtures.forCase(suite.cases().getFirst(), suite.protocol());
-        assertEquals(3, route.schema().path("anyOf").size());
-        assertTrue(route.messages().getFirst().content().contains("Reference date: 2026-11-19 (Europe/Oslo)"));
+        var outcome = fixtures.forCase(suite.cases().getFirst(), suite.protocol());
+        assertEquals(3, outcome.schema().path("anyOf").size());
+        assertTrue(outcome.messages().getFirst().content().contains("Reference date: 2026-11-19 (Europe/Oslo)"));
         var answer = fixtures.forCase(suite.select("regression", "explanation").getFirst(), suite.protocol());
         assertNull(answer.schema());
         assertEquals("system", answer.messages().getLast().role());
