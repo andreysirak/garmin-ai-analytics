@@ -84,9 +84,10 @@ with DAG(
     load_sleep_staging = GarminSleepLoadOperator(
         task_id="load_sleep_staging",
         json_file=ingest_sleep.output_json_file,
+        summary_json_file=ingest_daily_summary.output_json_file,
         processing_date=PROCESSING_DATE,
         postgres_conn_id="garmin_analytics_loader",
     )
     ensure_garmin_token >> [ingest_daily_summary, ingest_sleep]
     [ensure_daily_summary_staging, ingest_daily_summary] >> load_daily_summary_staging
-    [ensure_sleep_staging, ingest_sleep] >> load_sleep_staging
+    [ensure_sleep_staging, ingest_sleep, ingest_daily_summary] >> load_sleep_staging

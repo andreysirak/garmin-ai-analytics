@@ -42,10 +42,14 @@ again. Connections, Variables, raw archives, and analytics data are preserved.
 
 `garmin_daily_pipeline` is the workflow for the full ingestion-to-analytics flow;
 currently its implemented stages authenticate and archive daily summary and sleep
-data, independently create/verify the daily-summary JSONB staging schema, and
-load the successful daily-summary archive after both setup and ingestion succeed.
+data, create or verify each JSONB staging table, and load the successful archives.
 The loader uses `garmin_analytics_loader` to upsert the complete response per
 user/date, replacing the payload on reruns while preserving raw archive files.
+Sleep staging also waits for the same run's Daily Summary ingestion. When Garmin
+returns a null Sleep `userProfilePK`, the loader validates the date and profile
+ID from that run's completed Daily Summary archive. A null Sleep `calendarDate`
+uses the run's processing date. Both fallbacks supply only the PostgreSQL key.
+The stored Sleep JSONB still contains the original null fields.
 Loading operators live in the standalone [garmin-airflow-operators](../garmin-airflow-operators/README.md)
 Python project; ingestion remains in `garmin-integration`. Typed SQL views remain
 a follow-up step. See the
