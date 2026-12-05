@@ -59,6 +59,8 @@ def test_authentication_gates_independent_tasks_and_retries(dag):
         "ingest_sleep",
         "ensure_daily_summary_staging",
         "load_daily_summary_staging",
+        "ensure_sleep_staging",
+        "load_sleep_staging",
     }
     assert isinstance(auth, GarminAuthOperator)
     assert all(isinstance(task, GarminIngestionOperator) for task in (summary, sleep))
@@ -75,24 +77,25 @@ def test_authentication_gates_independent_tasks_and_retries(dag):
     )
     assert auth.downstream_task_ids == {"ingest_daily_summary", "ingest_sleep"}
     assert summary.downstream_task_ids == {"load_daily_summary_staging"}
-    assert not sleep.downstream_task_ids
+    assert sleep.downstream_task_ids == {"load_sleep_staging"}
     for task in dag.tasks:
         assert task.retries == 2
         assert task.retry_delay.total_seconds() == 60
         assert task.trigger_rule == "all_success"
 
 
-def test_staging_setup_is_an_independent_transactional_sql_task(dag):
-    task = dag.get_task("ensure_daily_summary_staging")
+@pytest.mark.parametrize("source", ["daily_summary", "sleep"])
+def test_staging_setup_is_an_independent_transactional_sql_task(dag, source):
+    task = dag.get_task(f"ensure_{source}_staging")
     assert isinstance(task, SQLExecuteQueryOperator)
     assert task.conn_id == "garmin_analytics_schema"
     assert task.autocommit is False
     assert task.split_statements is False
     assert task.do_xcom_push is False
     assert not task.upstream_task_ids
-    assert task.downstream_task_ids == {"load_daily_summary_staging"}
+    assert task.downstream_task_ids == {f"load_{source}_staging"}
     task.render_template_fields({"task": task}, jinja_env=dag.get_template_env())
-    assert "CREATE TABLE IF NOT EXISTS staging.stg_garmin_daily_summary" in task.sql
+    assert f"CREATE TABLE IF NOT EXISTS staging.stg_garmin_{source}" in task.sql
     assert "SET LOCAL ROLE garmin_owner" in task.sql
 
 

@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from importlib import resources
 from pathlib import Path
 
 from airflow.exceptions import AirflowException
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from airflow.sdk import BaseOperator, Context, XComArg
+
+
+def parse_calendar_date(value: object, field: str) -> date:
+    try:
+        parsed = date.fromisoformat(value) if isinstance(value, str) else None
+        if parsed is None or parsed.isoformat() != value:
+            raise ValueError
+    except ValueError:
+        raise AirflowException(f"{field} must be a valid YYYY-MM-DD date") from None
+    return parsed
 
 
 def _reject_json_constant(value: str) -> None:

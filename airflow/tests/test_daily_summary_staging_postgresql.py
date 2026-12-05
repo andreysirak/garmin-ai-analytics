@@ -30,34 +30,6 @@ ROOT = Path(__file__).resolve().parents[2]
 TABLE = "staging.stg_garmin_daily_summary"
 
 
-@pytest.fixture(scope="module")
-def postgres():
-    import psycopg2
-    from psycopg2 import sql
-
-    with psycopg2.connect(os.environ["GARMIN_STAGING_TEST_DSN"]) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT current_database(), to_regnamespace('staging')")
-            assert cursor.fetchone() == ("garmin_analytics", None), "Use an empty test database"
-            roles = (ROOT / "infrastructure/postgresql/roles.sql").read_text()
-            roles = "\n".join(line for line in roles.splitlines() if not line.startswith("\\"))
-            cursor.execute(roles)
-            # Reapplying bootstrap must not reset passwords or remove schema-owner membership.
-            cursor.execute(roles)
-            password = secrets.token_urlsafe(32)
-            cursor.execute(sql.SQL("ALTER ROLE garmin_schema_manager PASSWORD {}").format(
-                sql.Literal(password)
-            ))
-        connection.commit()
-        try:
-            yield connection, password
-        finally:
-            connection.rollback()
-            with connection.cursor() as cursor:
-                cursor.execute("DROP SCHEMA staging CASCADE")
-            connection.commit()
-
-
 @pytest.fixture
 def staging(postgres):
     from airflow.dag_processing.dagbag import DagBag
