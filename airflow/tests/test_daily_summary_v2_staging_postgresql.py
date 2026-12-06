@@ -1,8 +1,9 @@
 """Run V2 staging against a disposable database via GARMIN_STAGING_TEST_DSN."""
 
+import json
 import os
 from copy import deepcopy
-from types import SimpleNamespace
+from hashlib import sha256
 from unittest.mock import patch
 
 import pytest
@@ -14,9 +15,17 @@ from psycopg2 import sql
 from psycopg2.errors import CheckViolation, NotNullViolation, UniqueViolation
 
 if USE_PSYCOPG3:
-    from psycopg.errors import InsufficientPrivilege, RaiseException
+    from psycopg.errors import (
+        InsufficientPrivilege,
+        InvalidTextRepresentation,
+        RaiseException,
+    )
 else:
-    from psycopg2.errors import InsufficientPrivilege, RaiseException
+    from psycopg2.errors import (
+        InsufficientPrivilege,
+        InvalidTextRepresentation,
+        RaiseException,
+    )
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("GARMIN_STAGING_TEST_DSN"),
@@ -25,7 +34,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def summary_v2_staging(postgres, parsed_dag):
+def summary_v2_staging(postgres, parsed_dag, run_staging_load):
     admin, password = postgres
     with admin.cursor() as cursor:
         cursor.execute(sql.SQL("ALTER ROLE garmin_loader PASSWORD {}").format(sql.Literal(password)))
@@ -50,15 +59,8 @@ def summary_v2_staging(postgres, parsed_dag):
         task.render_template_fields(context, jinja_env=jinja_env)
         task.execute(context)
 
-    def load(archive):
-        task = deepcopy(parsed_dag.get_task("load_daily_summary_v2_staging"))
-        context = {
-            "ti": SimpleNamespace(xcom_pull=lambda **_: str(archive), try_number=99),
-            "dag_run": SimpleNamespace(conf={"date": "2026-11-09"}),
-            "params": {"date": None},
-        }
-        task.render_template_fields(context, jinja_env=jinja_env)
-        task.execute(context)
+    def load(archive, **kwargs):
+        run_staging_load(parsed_dag, "daily_summary_v2", archive, **kwargs)
 
     try:
         with patch.object(BaseHook, "get_connection", side_effect=connections.__getitem__):
@@ -183,45 +185,34 @@ def test_v2_loads_all_records_and_replays_corrections(
     assert archive.read_bytes() == original
 
 
-def test_empty_response_loads_zero_rows_and_preserves_existing_records(
+def test_v2_check_uses_current_archive_even_when_an_older_row_exists(
     summary_v2_staging, write_summary_v2_archive, summary_v2_record
 ):
     admin, ensure, load = summary_v2_staging
     ensure()
-    empty = write_summary_v2_archive({"data": []})
-    load(empty)
-    assert staged_rows(admin) == []
+    present = write_summary_v2_archive({"data": [summary_v2_record]})
+    load(present)
 
-    archive = write_summary_v2_archive({"data": [summary_v2_record]}, attempt=2)
-    load(archive)
-    load(empty)
-    assert staged_rows(admin) == [(6201083, "2026-11-09", summary_v2_record, str(archive))]
+    current = write_summary_v2_archive({"data": []}, attempt=2)
+    with pytest.raises(AirflowException, match="Daily Summary V2: no data available"):
+        load(current)
+    assert staged_rows(admin) == [(6201083, "2026-11-09", summary_v2_record, str(present))]
 
 
-def test_v2_check_uses_current_archive_even_when_an_older_row_exists(
-    summary_v2_staging, write_summary_v2_archive, summary_v2_record, dag
+def test_v2_cannot_stage_archive_changed_after_check(
+    summary_v2_staging, write_summary_v2_archive, summary_v2_record
 ):
     admin, ensure, load = summary_v2_staging
     ensure()
+    archive = write_summary_v2_archive({"data": [summary_v2_record]})
+    load(archive)
+    checked_digest = sha256(archive.read_bytes()).hexdigest()
+    changed = {**summary_v2_record, "uuid": "invalid"}
+    archive.write_text(json.dumps({"data": [changed]}), encoding="utf-8")
 
-    def check(archive):
-        task = deepcopy(dag.get_task("check_daily_summary_v2_data"))
-        context = {"ti": SimpleNamespace(xcom_pull=lambda **_: str(archive))}
-        task.render_template_fields(context, jinja_env=dag.get_template_env())
-        task.execute(context)
-
-    empty = write_summary_v2_archive({"data": []})
-    with pytest.raises(AirflowException, match="Daily Summary V2: no data available"):
-        check(empty)
-
-    present = write_summary_v2_archive({"data": [summary_v2_record]}, attempt=2)
-    check(present)
-    load(present)
-
-    current = write_summary_v2_archive({"data": []}, attempt=3)
-    with pytest.raises(AirflowException, match="Daily Summary V2: no data available"):
-        check(current)
-    assert staged_rows(admin) == [(6201083, "2026-11-09", summary_v2_record, str(present))]
+    with pytest.raises(InvalidTextRepresentation, match="invalid input syntax for type json"):
+        load(archive, checked_digest=checked_digest)
+    assert staged_rows(admin) == [(6201083, "2026-11-09", summary_v2_record, str(archive))]
 
 
 def test_duplicate_response_cannot_change_staging(

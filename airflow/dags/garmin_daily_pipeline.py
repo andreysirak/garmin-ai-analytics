@@ -8,9 +8,8 @@ from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
 from airflow.sdk import DAG, Param
 from garmin_airflow_operators import (
     GarminDailySummaryV2CheckOperator,
-    GarminDailySummaryV2LoadOperator,
+    GarminJsonToPostgresOperator,
     GarminSleepCheckOperator,
-    GarminSleepLoadOperator,
 )
 from garmin_airflow_operators.garmin_json_to_postgres_operator import quote_identifier
 from garmin_auth.operator import GarminAuthOperator
@@ -20,6 +19,15 @@ MOUNT_PATH = "/data/raw/garmin"
 STAGING_SCHEMA = "staging"
 SLEEP_TABLE = "stg_garmin_sleep"
 SUMMARY_V2_TABLE = "stg_garmin_daily_summary_v2"
+# Prevent manual run configuration from redirecting setup or load.
+SUMMARY_V2_PARAMS = {
+    "schema_name": Param(STAGING_SCHEMA, const=STAGING_SCHEMA),
+    "table_name": Param(SUMMARY_V2_TABLE, const=SUMMARY_V2_TABLE),
+}
+SLEEP_PARAMS = {
+    "schema_name": Param(STAGING_SCHEMA, const=STAGING_SCHEMA),
+    "table_name": Param(SLEEP_TABLE, const=SLEEP_TABLE),
+}
 PROCESSING_DATE = (
     "{{ (dag_run.conf.get('date', params.date) if dag_run and dag_run.conf else params.date) "
     "or ((dag_run.logical_date or dag_run.start_date).strftime('%Y-%m-%d') if dag_run else ds) }}"
@@ -50,10 +58,7 @@ with DAG(
         task_id="ensure_daily_summary_v2_staging",
         conn_id="garmin_analytics_schema",
         sql="sql/ensure_daily_summary_v2_staging.sql",
-        params={
-            "schema_name": Param(STAGING_SCHEMA, const=STAGING_SCHEMA),
-            "table_name": Param(SUMMARY_V2_TABLE, const=SUMMARY_V2_TABLE),
-        },
+        params=SUMMARY_V2_PARAMS,
         autocommit=False,
         split_statements=False,
         do_xcom_push=False,
@@ -63,10 +68,7 @@ with DAG(
         task_id="ensure_sleep_staging",
         conn_id="garmin_analytics_schema",
         sql="sql/ensure_sleep_staging.sql",
-        params={
-            "schema_name": Param(STAGING_SCHEMA, const=STAGING_SCHEMA),
-            "table_name": Param(SLEEP_TABLE, const=SLEEP_TABLE),
-        },
+        params=SLEEP_PARAMS,
         autocommit=False,
         split_statements=False,
         do_xcom_push=False,
@@ -96,33 +98,45 @@ with DAG(
         image="garmin-sleep:local",
     )
 
-    load_daily_summary_v2_staging = GarminDailySummaryV2LoadOperator(
-        task_id="load_daily_summary_v2_staging",
-        json_file=ingest_daily_summary_v2.output_json_file,
-        processing_date=PROCESSING_DATE,
-        postgres_conn_id="garmin_analytics_loader",
-        schema_name=STAGING_SCHEMA,
-        table_name=SUMMARY_V2_TABLE,
-    )
-    load_sleep_staging = GarminSleepLoadOperator(
-        task_id="load_sleep_staging",
-        json_file=ingest_sleep.output_json_file,
-        processing_date=PROCESSING_DATE,
-        postgres_conn_id="garmin_analytics_loader",
-        schema_name=STAGING_SCHEMA,
-        table_name=SLEEP_TABLE,
-    )
-
     check_daily_summary_v2_data = GarminDailySummaryV2CheckOperator(
         task_id="check_daily_summary_v2_data",
         json_file=ingest_daily_summary_v2.output_json_file,
+        processing_date=PROCESSING_DATE,
         retries=0,
     )
 
     check_sleep_data = GarminSleepCheckOperator(
         task_id="check_sleep_data",
         json_file=ingest_sleep.output_json_file,
+        processing_date=PROCESSING_DATE,
         retries=0,
+    )
+
+    load_daily_summary_v2_staging = GarminJsonToPostgresOperator(
+        task_id="load_daily_summary_v2_staging",
+        conn_id="garmin_analytics_loader",
+        json_file=ingest_daily_summary_v2.output_json_file,
+        sql="sql/daily_summary_v2_upsert.sql",
+        params=SUMMARY_V2_PARAMS,
+        parameters={
+            "archive_sha256": check_daily_summary_v2_data.output,
+            "source_archive": ingest_daily_summary_v2.output_json_file,
+        },
+        autocommit=False,
+        do_xcom_push=False,
+    )
+    load_sleep_staging = GarminJsonToPostgresOperator(
+        task_id="load_sleep_staging",
+        conn_id="garmin_analytics_loader",
+        json_file=ingest_sleep.output_json_file,
+        sql="sql/sleep_upsert.sql",
+        params=SLEEP_PARAMS,
+        parameters={
+            "archive_sha256": check_sleep_data.output,
+            "processing_date": PROCESSING_DATE,
+        },
+        autocommit=False,
+        do_xcom_push=False,
     )
 
     ensure_garmin_token >> [ingest_daily_summary_v2, ingest_sleep]

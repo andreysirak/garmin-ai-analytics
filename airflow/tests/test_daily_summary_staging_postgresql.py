@@ -2,24 +2,15 @@
 
 Set GARMIN_STAGING_TEST_DSN to its bootstrap-admin DSN. Never use a real database:
 these tests install application roles and create/drop synthetic staging tables.
-SQL runs via the real V1 operators and PostgresHook using the restricted
-schema-manager/loader logins. V1 staging is temporarily disabled in the DAG.
+SQL runs with the restricted schema-manager/loader roles. V1 remains disabled in the DAG.
 """
 
 import json
 import os
-import secrets
 from unittest.mock import patch
 
 import pytest
-from airflow.exceptions import AirflowException
 from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
-from airflow.providers.postgres.hooks.postgres import USE_PSYCOPG3
-
-if USE_PSYCOPG3:
-    from psycopg.errors import UntranslatableCharacter
-else:
-    from psycopg2.errors import UntranslatableCharacter
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("GARMIN_STAGING_TEST_DSN"),
@@ -187,132 +178,3 @@ def test_setup_leaves_existing_table_with_schema_drift_and_rows_intact(staging, 
     before = table_snapshot(admin)
     execute()
     assert table_snapshot(admin) == before
-
-
-@pytest.fixture
-def loader(staging):
-    """Real load operator -> Connection -> PostgresHook -> restricted login."""
-    from airflow.providers.common.sql.operators.sql import BaseHook
-    from airflow.sdk import Connection
-    from garmin_airflow_operators import GarminDailySummaryLoadOperator
-    from psycopg2 import sql
-
-    admin, ensure_staging = staging
-    ensure_staging()
-    password = secrets.token_urlsafe(32)
-    with admin.cursor() as cursor:
-        cursor.execute(sql.SQL("ALTER ROLE garmin_loader PASSWORD {}").format(sql.Literal(password)))
-    admin.commit()
-    settings = admin.get_dsn_parameters()
-    connection = Connection(
-        conn_id="garmin_analytics_loader", conn_type="postgres",
-        host=settings["host"], port=int(settings["port"]), schema="garmin_analytics",
-        login="garmin_loader", password=password,
-    )
-
-    def execute(directory):
-        task = GarminDailySummaryLoadOperator(
-            task_id="load_daily_summary_staging",
-            json_file=str(directory / "2026-11-09.json"),
-            processing_date="2026-11-09",
-            postgres_conn_id="garmin_analytics_loader",
-            schema_name=SCHEMA_NAME,
-            table_name=TABLE_NAME,
-        )
-
-        def get_connection(conn_id):
-            assert conn_id == "garmin_analytics_loader"
-            return connection
-
-        with patch.object(BaseHook, "get_connection", side_effect=get_connection):
-            task.execute({})
-
-    return admin, execute
-
-
-def write_loader_archive(tmp_path, payload, attempt=4):
-    directory = tmp_path / "daily-summary/2026-11-09" / str(attempt)
-    directory.mkdir(parents=True)
-    path = directory / "2026-11-09.json"
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    (directory / "_SUCCESS").touch()
-    return path
-
-
-def test_loader_inserts_replays_and_replaces_full_payload(loader, tmp_path, summary_payload):
-    admin, execute = loader
-    archive = write_loader_archive(tmp_path, summary_payload)
-    original = archive.read_bytes()
-
-    def rows():
-        with admin.cursor() as cursor:
-            cursor.execute(f"SELECT user_profile_id, calendar_date::text, payload FROM {TABLE}")
-            return cursor.fetchall()
-
-    execute(archive.parent)
-    assert rows() == [(12, "2026-11-09", summary_payload)]
-    execute(archive.parent)
-    assert rows() == [(12, "2026-11-09", summary_payload)]
-
-    corrected = {**summary_payload, "totalSteps": 9200, "newField": "Garmin's correction"}
-    corrected.pop("unknownGarminField")
-    corrected["bodyBatteryActivityEventList"] = [{"eventType": "REST", "bodyBatteryImpact": 5}]
-    correction = write_loader_archive(tmp_path, corrected, attempt=5)
-    corrected_bytes = correction.read_bytes()
-    execute(correction.parent)
-    assert rows() == [(12, "2026-11-09", corrected)]
-    assert archive.read_bytes() == original
-    assert correction.read_bytes() == corrected_bytes
-    assert (archive.parent / "_SUCCESS").read_bytes() == b""
-
-
-@pytest.mark.parametrize("bad_payload, error_type, message", [
-    (b'{"userProfileId":', json.JSONDecodeError, "Expecting value"),
-    (b'{"userProfileId":12,"calendarDate":"2026-11-08"}', AirflowException, "does not match"),
-])
-def test_loader_invalid_archive_cannot_write(
-    loader, tmp_path, summary_payload, bad_payload, error_type, message
-):
-    from airflow.providers.postgres.hooks.postgres import PostgresHook
-
-    admin, execute = loader
-    archive = write_loader_archive(tmp_path, summary_payload)
-    execute(archive.parent)
-    before = table_snapshot(admin)
-    invalid = write_loader_archive(tmp_path, {}, attempt=5)
-    invalid.write_bytes(bad_payload)
-    with patch.object(PostgresHook, "get_conn") as connect, \
-         pytest.raises(error_type, match=message):
-        execute(invalid.parent)
-    connect.assert_not_called()
-    assert table_snapshot(admin) == before
-    assert invalid.read_bytes() == bad_payload
-
-
-def test_loader_preserves_json_numeric_precision(loader, tmp_path, summary_payload):
-    admin, execute = loader
-    archive = write_loader_archive(tmp_path, summary_payload)
-    precise = "0.12345678901234567890123456789"
-    contents = archive.read_text().rstrip()[:-1] + ', "precise": ' + precise + "}\n"
-    archive.write_text(contents)
-    execute(archive.parent)
-    with admin.cursor() as cursor:
-        cursor.execute(f"SELECT payload ->> 'precise' FROM {TABLE}")
-        assert cursor.fetchall() == [(precise,)]
-    assert archive.read_text() == contents
-
-
-def test_loader_database_rejection_preserves_committed_row_and_archives(loader, tmp_path, summary_payload):
-    admin, execute = loader
-    archive = write_loader_archive(tmp_path, summary_payload)
-    original = archive.read_bytes()
-    execute(archive.parent)
-    before = table_snapshot(admin)
-    # JSON permits NUL escapes, but PostgreSQL JSONB cannot store them.
-    rejected = write_loader_archive(tmp_path, {**summary_payload, "unsupported": "\x00"}, attempt=5)
-    rejected_bytes = rejected.read_bytes()
-    with pytest.raises(UntranslatableCharacter):
-        execute(rejected.parent)
-    assert table_snapshot(admin) == before
-    assert archive.read_bytes() == original
-    assert rejected.read_bytes() == rejected_bytes

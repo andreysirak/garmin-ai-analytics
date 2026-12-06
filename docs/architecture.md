@@ -139,7 +139,7 @@ is disabled. Airflow resolves each loader's named XCom reference to the exact
 archive file published by ingestion. Check validates the archive, its empty
 `_SUCCESS` marker, and data availability. `GarminJsonToPostgresOperator` reads
 the same file and binds its JSON text for the UPSERT using Airflow's SQL
-operator. Corrected responses replace the payload on the same business key, and
+operator. The UPSERT verifies the SHA-256 digest returned by Check. Corrected responses replace the payload on the same business key, and
 raw archive bytes stay intact. With LocalExecutor, the scheduler reads the
 existing kind archive mount read-only and receives its host GID through Makefile.
 

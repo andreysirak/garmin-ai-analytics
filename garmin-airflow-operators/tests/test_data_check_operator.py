@@ -1,6 +1,7 @@
 """Archive validation for Garmin Check operators."""
 
 import json
+from hashlib import sha256
 
 import pytest
 from airflow.exceptions import AirflowException
@@ -11,7 +12,7 @@ from garmin_airflow_operators.data_check_operator import read_json_archive
 def test_reader_preserves_archive_and_returns_object(archive, payload):
     before = archive.read_bytes()
     result = read_json_archive(str(archive))
-    assert result == payload
+    assert result == (payload, sha256(before).hexdigest())
     assert archive.read_bytes() == before
     assert (archive.parent / "_SUCCESS").read_bytes() == b""
 
@@ -19,7 +20,7 @@ def test_reader_preserves_archive_and_returns_object(archive, payload):
 @pytest.mark.parametrize("payload", [{}, {"generic": [1, None, {"nested": True}]}])
 def test_generic_reader_has_no_garmin_key_requirements(archive, payload):
     archive.write_text(json.dumps(payload))
-    assert read_json_archive(str(archive)) == payload
+    assert read_json_archive(str(archive))[0] == payload
 
 
 @pytest.mark.parametrize("contents, error", [
@@ -73,7 +74,7 @@ def test_reader_accepts_normalized_or_symlink_parent(archive, directory_kind):
     if directory_kind == "symlink":
         directory = archive.parent.parent / "alias"
         directory.symlink_to(archive.parent, target_is_directory=True)
-    assert read_json_archive(str(directory / archive.name))["userProfileId"] == 12
+    assert read_json_archive(str(directory / archive.name))[0]["userProfileId"] == 12
 
 
 @pytest.mark.parametrize("filename", ["nested/response.json", "alias.json"])
@@ -86,7 +87,7 @@ def test_reader_accepts_contained_relative_filename(archive, filename):
         path.write_bytes(archive.read_bytes())
         (path.parent / "_SUCCESS").touch()
     result = read_json_archive(str(path))
-    assert result["userProfileId"] == 12
+    assert result[0]["userProfileId"] == 12
 
 
 @pytest.mark.parametrize("missing", ["_SUCCESS", "2026-11-09.json", "nonempty_marker", "marker_directory"])

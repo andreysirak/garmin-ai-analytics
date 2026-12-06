@@ -3,6 +3,7 @@ import os
 import secrets
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from airflow.dag_processing.dagbag import DagBag
@@ -63,6 +64,28 @@ def write_summary_v2_archive(tmp_path):
         return archive
 
     return write
+
+
+@pytest.fixture
+def run_staging_load():
+    def load(dag, source, archive, *, processing_date="2026-11-09", checked_digest=None):
+        check = deepcopy(dag.get_task(f"check_{source}_data"))
+        task = deepcopy(dag.get_task(f"load_{source}_staging"))
+        outputs = {f"ingest_{source}": str(archive)}
+        context = {
+            "ti": SimpleNamespace(xcom_pull=lambda *, task_ids, **_: outputs[task_ids]),
+            "dag_run": SimpleNamespace(conf={"date": processing_date}),
+            "params": dict(task.params),
+        }
+        jinja_env = dag.get_template_env()
+        if checked_digest is None:
+            check.render_template_fields(context, jinja_env=jinja_env)
+            checked_digest = check.execute(context)
+        outputs[check.task_id] = checked_digest
+        task.render_template_fields(context, jinja_env=jinja_env)
+        task.execute(context)
+
+    return load
 
 
 @pytest.fixture(scope="module")

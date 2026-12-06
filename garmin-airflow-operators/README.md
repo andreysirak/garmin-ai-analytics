@@ -3,49 +3,18 @@
 A standalone Python project for loading immutable JSON archives into PostgreSQL.
 Ingestion remains in `garmin-integration/garmin-data-ingestion/python`.
 
-`GarminDataCheckOperator` verifies archive completion, valid JSON, and data
-availability. After Check succeeds, `GarminJsonToPostgresOperator` reads the
-same file for its SQL bind parameters and executes the packaged SQL through
-Airflow's `SQLExecuteQueryOperator`. Daily Summary V2, Sleep, and the disabled
-V1 loader each supply their own UPSERT and prepare its database keys.
+The DAG uses `GarminJsonToPostgresOperator` for Sleep and Daily Summary V2.
+Each task supplies a packaged UPSERT using the standard Airflow `sql`, `conn_id`,
+and `parameters` arguments. Setup and Load receive the same fixed `schema_name`
+and `table_name` task params, which the SQL templates validate and quote.
 
-```python
-from garmin_airflow_operators import GarminDailySummaryV2LoadOperator
-
-load_daily_summary_v2_staging = GarminDailySummaryV2LoadOperator(
-    task_id="load_daily_summary_v2_staging",
-    json_file=ingest_daily_summary_v2.output_json_file,
-    processing_date=PROCESSING_DATE,
-    postgres_conn_id="garmin_analytics_loader",
-    schema_name=STAGING_SCHEMA,
-    table_name=SUMMARY_V2_TABLE,
-)
-```
-
-Both `json_file` and `processing_date` are templated. Ingestion publishes the full
-archived JSON path under `output_json_file` after success and exposes its named
-XCom reference as `output_json_file`. Airflow resolves that reference for
-Check and Load. The legacy `output_dir` XCom remains available to existing
-callers. Check requires an absolute file path and an empty `_SUCCESS` marker
-alongside the file, with file and marker symlinks contained in the archive
-directory.
-
-Check requires a UTF-8 JSON object. The V1 loader requires a
-positive bigint `userProfileId` and `calendarDate` matching the processing date.
-The original JSON text is bound directly to JSONB, retaining all nested data,
-numeric precision, and line endings. Archive files are never rewritten.
-Loader XCom output and SQL parameter logging are disabled.
-
-To extend the base class, pass `sql_resource` explicitly to its constructor and
-implement `prepare_parameters(payload, raw_json)`. That method validates
-payload-specific fields and returns bind parameters. SQL resources are relative
-to `sql_package`, which defaults to `garmin_airflow_operators`; external subclasses
-can use their own package. Include SQL files as package data.
-
-The DAG passes `schema_name` and `table_name` to both the staging setup operator
-and its loader. The loader expands `{qualified_table}` in packaged SQL using
-the two validated, quoted identifiers. Archive data stays in PostgreSQL bind
-parameters. See the [staging setup documentation](../docs/postgresql.md#staging-setup-and-loading)
+Ingestion publishes the archive path. Check validates the file, its empty
+`_SUCCESS` marker, and source-specific availability and integrity rules. It
+returns a SHA-256 digest through XCom. Load reads the same path and binds the
+original UTF-8 JSON as `payload`, preserving whitespace and numeric precision.
+The UPSERT verifies the digest before using the JSONB and derives its database
+keys from the payload. Load XCom output and SQL parameter logging are disabled.
+See the [staging documentation](../docs/postgresql.md#staging-setup-and-loading)
 for existing-table behavior.
 
 Use the constrained environment in [CONTRIBUTING.md](../CONTRIBUTING.md), including

@@ -241,9 +241,9 @@ pytest -q airflow/tests garmin-airflow-operators/tests \
   garmin-integration/garmin-data-ingestion/python/tests
 ```
 
-The shared ingestion and daily-summary load operators are exported as
+The shared ingestion and load operators are exported as
 `garmin_data_ingestion.GarminIngestionOperator` and
-`garmin_airflow_operators.GarminDailySummaryLoadOperator`; `airflow/Dockerfile` copies
+`garmin_airflow_operators.GarminJsonToPostgresOperator`; `airflow/Dockerfile` copies
 both packages alongside `garmin_auth`. Rebuild/load the Airflow image and run
 `make airflow-operator-rollout` after operator changes. Both ingestion image tags
 continue to use the same shared JAR. The DAG constructs the attempt-directory
