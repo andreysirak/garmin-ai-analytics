@@ -30,17 +30,6 @@ class ChartTest(unittest.TestCase):
         cls.deployments = {item["metadata"]["name"]: item for item in cls.resources
                            if item["kind"] == "Deployment"}
 
-    def test_sensitive_diagnostics_are_disabled_unless_explicitly_enabled(self):
-        config = self.resource("ConfigMap")["data"]
-        self.assertNotIn("SPRING_PROFILES_ACTIVE", config)
-        self.assertNotIn("GARMIN_CHAT_DIAGNOSTIC_DIRECTORY", config)
-        rendered = render("--set", "chat.diagnosticsEnabled=true")
-        self.assertEqual(rendered.returncode, 0, rendered.stderr)
-        config = next(item["data"] for item in yaml.safe_load_all(rendered.stdout)
-                      if item and item["kind"] == "ConfigMap")
-        self.assertEqual(config["SPRING_PROFILES_ACTIVE"], "chat-diagnostics")
-        self.assertEqual(config["GARMIN_CHAT_DIAGNOSTIC_DIRECTORY"], "/tmp/chat-diagnostics")
-
     def resource(self, kind):
         return next(item for item in self.resources if item["kind"] == kind)
 
@@ -136,11 +125,11 @@ class ChartTest(unittest.TestCase):
             with self.subTest(kwargs=kwargs, overrides=overrides):
                 self.assertNotEqual(render(*overrides, **kwargs).returncode, 0)
 
-    def test_proxy_allows_both_model_calls_for_default_and_overridden_timeouts(self):
-        for overrides, expected_execution in (
-            ([], 660),
-            (["--set", "chat.modelTimeoutSeconds=420"], 900),
-            (["--set", "chat.modelTimeoutSeconds=420,chat.executionTimeoutSeconds=960"], 960),
+    def test_model_and_proxy_timeouts_are_independent(self):
+        for overrides, model_timeout, proxy_timeout in (
+            ([], 300, 1800),
+            (["--set", "chat.modelTimeoutSeconds=420"], 420, 1800),
+            (["--set", "frontend.proxyReadTimeoutSeconds=2400"], 300, 2400),
         ):
             with self.subTest(overrides=overrides):
                 result = render(*overrides)
@@ -150,13 +139,10 @@ class ChartTest(unittest.TestCase):
                 frontend = next(item for item in resources if item["kind"] == "Deployment"
                                 and item["metadata"]["name"] == "garmin-chat-frontend")
                 env = environment(frontend["spec"]["template"]["spec"]["containers"][0])
-                per_call = int(config["OLLAMA_REQUEST_TIMEOUT"].removesuffix("s"))
-                proxy = int(env["API_PROXY_TIMEOUT_SECONDS"]["value"])
-                execution = int(config["GARMIN_CHAT_EXECUTION_TIMEOUT"].removesuffix("s"))
-                self.assertEqual(execution, expected_execution)
-                self.assertGreater(execution, 2 * per_call)
-                self.assertEqual(proxy, execution + 30)
-                template = (ROOT / "garmin-chat/frontend/nginx.conf.template").read_text()
-                self.assertIn("proxy_read_timeout ${API_PROXY_TIMEOUT_SECONDS}s;", template)
-        for invalid in ("chat.modelTimeoutSeconds=0", "chat.executionTimeoutSeconds=0"):
+                self.assertEqual(int(config["OLLAMA_REQUEST_TIMEOUT"].removesuffix("s")),
+                                 model_timeout)
+                self.assertEqual(int(env["API_PROXY_TIMEOUT_SECONDS"]["value"]), proxy_timeout)
+        for invalid in ("chat.modelTimeoutSeconds=0", "frontend.proxyReadTimeoutSeconds=0"):
             self.assertNotEqual(render("--set", invalid).returncode, 0)
+        template = (ROOT / "garmin-chat/frontend/nginx.conf.template").read_text()
+        self.assertIn("proxy_read_timeout ${API_PROXY_TIMEOUT_SECONDS}s;", template)

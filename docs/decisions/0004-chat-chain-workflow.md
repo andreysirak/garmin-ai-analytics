@@ -2,6 +2,10 @@
 
 **Status** Proposed in [PR #92](https://github.com/andreysirak/garmin-ai-analytics/pull/92) under [Issue #93](https://github.com/andreysirak/garmin-ai-analytics/issues/93). Supersedes [ADR 0003](0003-chat-analytics-dispatch.md).
 
+Garmin Chat subsequently moved to Spring AI tool calling under
+[Issue #130](https://github.com/andreysirak/garmin-ai-analytics/issues/130).
+See the [current workflow](../architecture.md#garmin-chat-workflow).
+
 ## Decision
 
 `GarminChatServiceImpl` is the sole application orchestrator and implements
@@ -96,7 +100,7 @@ rules out text generation is incompatible. Missing or empty metadata leaves
 capability compatibility unknown and allows an attempt. Actuator uses the
 existing `ollamaModel` endpoint and `model` and `initialization` keys. Its
 available status describes metadata readiness. The opt-in
-[`OllamaIntentSmokeIT`](../../garmin-chat/docs/testing.md#live-ollama-structured-output)
+`OllamaIntentSmokeIT`
 tests the actual schema, generation, strict parser and deterministic intent
 validator. Every production response goes through those same validation
 steps. Future tool-using agents would supply their own capability requirements.

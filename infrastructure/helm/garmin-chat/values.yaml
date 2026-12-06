@@ -9,16 +9,15 @@ database:
   profileIdKey: profile-id
 
 chat:
-  # Local opt-in only: captures personal questions, evidence and model text in files.
-  diagnosticsEnabled: false
   timezone: Europe/Oslo
   responseTokens: 1024
   maxQueryDays: 31
-  # Per model call. The frontend allows two calls plus 30 seconds of overhead.
+  # Read timeout for each Ollama HTTP call.
   modelTimeoutSeconds: 300
-  # executionTimeoutSeconds: 660  # Defaults to two model timeouts plus 60 seconds.
 
 frontend:
+  # Nginx waits for data from the synchronous backend; independent of model calls.
+  proxyReadTimeoutSeconds: 1800
   image: garmin-chat-frontend:local
   imagePullPolicy: Never
   resources:

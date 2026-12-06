@@ -1,129 +1,64 @@
 package com.garmin.analytics.chat.support;
 
-import com.garmin.analytics.chat.ai.ChatCompletion;
-import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer;
-import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer;
-import com.garmin.analytics.chat.ai.explanation.ExplanationEvaluator;
-import com.garmin.analytics.chat.ai.intent.IntentExtractor;
-import com.garmin.analytics.chat.ai.intent.IntentRefinement;
-import com.garmin.analytics.chat.ai.intent.IntentValidator;
-import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
-import com.garmin.analytics.chat.ai.model.ChatModelTurnAdvisor;
-import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
-import com.garmin.analytics.chat.ai.prompt.PromptBudget;
-import com.garmin.analytics.chat.analytics.garmin.EvidenceValidator;
-import com.garmin.analytics.chat.analytics.garmin.MetricAggregationService;
-import com.garmin.analytics.chat.config.ChatExecutionProperties;
+import static org.mockito.Mockito.mock;
+
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.config.OllamaChatConfiguration;
-import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
-import com.garmin.analytics.chat.model.DailySummary;
-import com.garmin.analytics.chat.model.DataCoverage;
-import com.garmin.analytics.chat.model.MetricAggregation;
-import com.garmin.analytics.chat.model.QueryEvidence;
-import com.garmin.analytics.chat.model.QueryIntent;
-import com.garmin.analytics.chat.repository.DailySummaryRepository;
+import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
+import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import com.garmin.analytics.chat.service.GarminChatService;
 import com.garmin.analytics.chat.service.impl.GarminChatServiceImpl;
-import java.io.IOException;
-import java.math.BigDecimal;
+import com.garmin.analytics.chat.service.sleep.impl.GarminSleepServiceImpl;
+import com.garmin.analytics.chat.service.summary.impl.GarminDailySummaryServiceImpl;
+import com.garmin.analytics.chat.tools.sleep.GarminSleepTools;
+import com.garmin.analytics.chat.tools.summary.GarminDailySummaryTools;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
-import java.util.Arrays;
 import java.util.List;
-import java.util.function.Function;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.ai.ollama.OllamaChatModel;
+import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.core.io.ClassPathResource;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 public final class ChatTestSupport {
 
-  public static final String TOOL_NAME = "aggregate_garmin_metrics";
-  public static final String WEEK = arguments("[\"totalSteps\"]", "SUM",
-      "{\"type\":\"LAST_WEEK\",\"startDate\":\"\",\"endDate\":\"\",\"days\":0}");
-  public static final String LAST_SEVEN = """
-      {"type":"LAST_N_DAYS","startDate":"","endDate":"","days":7}
-      """;
   public static final Clock CLOCK =
       Clock.fixed(Instant.parse("2026-11-16T12:00:00Z"), ZoneOffset.UTC);
+  public static final LocalDate YESTERDAY = LocalDate.of(2026, 11, 15);
+  public static final String DATES =
+      """
+      {"startDate":"2026-11-15","endDate":"2026-11-15"}
+      """;
   public static final GarminChatProperties PROPERTIES = new GarminChatProperties(
-      123L, ZoneId.of("Europe/Oslo"), 8192, 1024, 31);
+      123L, ZoneId.of("Europe/Oslo"), 1024, 31);
   public static final JsonMapper JSON = new JsonMapper();
 
   private ChatTestSupport() {}
 
-  public static GarminChatService service(DailySummaryRepository repository, ChatModel model)
-      throws IOException {
-    return service(repository, model, () -> ChatModelAvailability.Status.AVAILABLE,
-        PROPERTIES, Duration.ofSeconds(10));
+  public static GarminChatService service(ChatModel model) {
+    return service(mock(GarminDailySummaryRepository.class), mock(GarminSleepRepository.class),
+        model);
   }
 
-  public static GarminChatService service(DailySummaryRepository repository, ChatModel model,
-      ChatModelAvailability availability, GarminChatProperties properties, Duration timeout)
-      throws IOException {
-    return service(repository, model, availability, properties, timeout, new ExplanationEvaluator());
+  public static GarminChatService service(GarminDailySummaryRepository summary,
+      GarminSleepRepository sleep, ChatModel model) {
+    return buildService(summary, sleep, model);
   }
 
-  public static GarminChatService service(DailySummaryRepository repository, ChatModel model,
-      ChatModelAvailability availability, GarminChatProperties properties, Duration timeout,
-      ExplanationEvaluator explanationEvaluator) throws IOException {
-    var budget = new PromptBudget(properties);
-    var prompts = new GarminChatPromptFactory(properties,
-        new ClassPathResource("prompts/garmin-chat-system.txt"),
-        new ClassPathResource("prompts/period-selection-rules.txt"),
-        new ClassPathResource("prompts/garmin-intent-extraction-system.txt"),
-        new ClassPathResource("prompts/garmin-answer-instructions.txt"));
-    var diagnostics = new ChatDiagnostics(JSON);
+  private static GarminChatService buildService(GarminDailySummaryRepository summary,
+      GarminSleepRepository sleep, ChatModel model) {
     var configuration = new OllamaChatConfiguration();
-    var chatClient = configuration.garminChatClient(
-        ChatClient.builder(model instanceof OllamaChatModel ? model : ollamaStub(model)),
-        new ChatModelTurnAdvisor(properties, diagnostics));
-    var completion = new ChatCompletion();
-    var intentModelExecutor = configuration.intentModelExecutor(chatClient, properties, budget);
-    var extractor = new IntentExtractor(intentModelExecutor, availability, prompts, JSON);
-    var validator = new IntentValidator(properties, CLOCK);
-    var explanationModelExecutor =
-        configuration.explanationModelExecutor(chatClient, properties, budget);
-    var explainer = new EvidenceExplainer(explanationModelExecutor, prompts);
-    var evaluator = new EvaluatorOptimizer(explanationEvaluator, explainer);
-    return new GarminChatServiceImpl(new ChatExecutionProperties(timeout),
-        extractor, validator, new IntentRefinement(extractor, validator),
-        new MetricAggregationService(repository, diagnostics), new EvidenceValidator(diagnostics),
-        explainer, evaluator, completion);
-  }
-
-  public static String verifiedExplanation(Prompt prompt) {
-    try {
-      // The outbound evidence includes derived coverage properties in addition to record fields.
-      QueryEvidence evidence = JSON.readerFor(QueryEvidence.class)
-          .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-          .readValue(toolEvidence(prompt));
-      return new ChatCompletion().fallback(evidence).answer();
-    } catch (JacksonException failure) {
-      throw new AssertionError("Missing verified evidence", failure);
-    }
-  }
-
-  public static ChatModel model(String arguments, Function<Prompt, ChatResponse> answer) {
-    return routed(arguments, answer::apply);
-  }
-
-  public static ChatModel ollamaStub(ChatModel model) {
-    return new ChatModel() {
+    var ollamaStub = new ChatModel() {
       @Override
       public OllamaChatOptions getOptions() {
         return OllamaChatOptions.builder().build();
@@ -134,69 +69,29 @@ public final class ChatTestSupport {
         return model.call(prompt);
       }
     };
+    var advisor = ToolCallingAdvisor.builder()
+        .toolCallingManager(ToolCallingManager.builder()
+            .toolExecutionExceptionProcessor(configuration.garminToolExecutionExceptionProcessor())
+            .build())
+        .build();
+    var chatClient = configuration.garminChatClient(
+        ChatClient.builder(ollamaStub).defaultAdvisors(advisor),
+        new GarminSleepTools(new GarminSleepServiceImpl(sleep, PROPERTIES, CLOCK)),
+        new GarminDailySummaryTools(new GarminDailySummaryServiceImpl(summary, PROPERTIES, CLOCK)),
+        new ClassPathResource("prompts/garmin-tool-chat-system.txt"));
+    return new GarminChatServiceImpl(chatClient, PROPERTIES, CLOCK);
   }
 
-  public static ChatModel routed(String selection, ChatModel model) {
-    return prompt -> isIntentRequest(prompt) ? response(analyze(selection)) : model.call(prompt);
-  }
-
-  public static boolean isIntentRequest(Prompt prompt) {
-    return prompt.getOptions() instanceof OllamaChatOptions options && options.getFormat() != null;
-  }
-
-  public static String analyze(String selection) {
-    return "{\"route\":\"ANALYZE\",\"selection\":" + selection + "}";
-  }
-
-  public static String clarify(String target, String question) {
-    return JSON.createObjectNode().put("route", "CLARIFY").put("target", target)
-        .put("question", question).toString();
-  }
-
-  public static String unsupported(String reason) {
-    return JSON.createObjectNode().put("route", "UNSUPPORTED").put("reason", reason).toString();
-  }
-
-  public static ChatResponse toolCall(String arguments) {
-    return toolCalls(new AssistantMessage.ToolCall("1", "function", TOOL_NAME, arguments));
+  public static AssistantMessage.ToolCall tool(String name, String arguments) {
+    return new AssistantMessage.ToolCall(name, "function", name, arguments);
   }
 
   public static ChatResponse toolCalls(AssistantMessage.ToolCall... calls) {
     return new ChatResponse(List.of(new Generation(AssistantMessage.builder()
-        .content("").toolCalls(Arrays.asList(calls)).build())));
-  }
-
-  public static String toolEvidence(Prompt prompt) {
-    var text = prompt.getInstructions().getLast().getText();
-    return text.substring(text.indexOf('\n') + 1);
+        .toolCalls(List.of(calls)).build())));
   }
 
   public static ChatResponse response(String text) {
     return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
-  }
-
-  public static String arguments(String metrics, String aggregation, String period) {
-    return "{\"metrics\":" + metrics + ",\"aggregation\":\"" + aggregation
-        + "\",\"period\":" + period + "}";
-  }
-
-  public static MetricAggregation result(QueryIntent intent, String value) {
-    int days = (int) ChronoUnit.DAYS.between(intent.range().startDate(), intent.range().endDate()) + 1;
-    var number = value == null ? null : new BigDecimal(value);
-    var coverage = number == null ? new DataCoverage(days, days, 0, 0, 0, 0, 0)
-        : new DataCoverage(days, 0, 0, 0, 0, days, number.signum() == 0 ? days : 0);
-    var metric = intent.metrics().getFirst();
-    return new MetricAggregation(metric, intent.aggregation(),
-        number, metric.unit(), intent.range(), coverage);
-  }
-
-  /** Service fixtures must only use aggregation. */
-  @FunctionalInterface
-  public interface AggregationLoader extends DailySummaryRepository {
-
-    @Override
-    default List<DailySummary> findSummaries(long profile, LocalDate start, LocalDate end) {
-      throw new AssertionError("Chat must use aggregation");
-    }
   }
 }

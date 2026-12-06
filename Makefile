@@ -124,14 +124,12 @@ help:
 	@echo "Chat (existing garmin-analytics namespace):"
 	@echo "  make chat-unit-test         - Run isolated backend unit tests"
 	@echo "  make chat-integration-test  - Run offline backend integration tests"
-	@echo "  make chat-postgres-integration-test - Run explicit PostgreSQL integration tests"
 	@echo "  make chat-eval-test         - Standalone Java evaluation and loopback stub tests"
-	@echo "  make chat-eval-component-test - Production intent, model configuration and AI flow tests"
+	@echo "  make chat-eval-component-test - Backend tests for model configuration, tool calling and the HTTP API"
 	@echo "  make chat-eval-build        - Build the standalone evaluation CLI"
 	@echo "  make chat-eval-list         - List versioned AI evaluation cases without a model or database"
 	@echo "  make chat-eval-model        - Evaluate installed Ollama model (requires EVAL_OUTPUT)"
 	@echo "  make chat-eval-application  - Capture isolated synthetic chat path (requires explicit acknowledgement)"
-	@echo "  make chat-eval-sql-test     - Run SQL checks against an explicitly supplied test database"
 	@echo "  make chat-validate          - Offline chat chart lint, render checks and setup-script unit tests"
 	@echo "  make chat-up                - Build/deploy the full chat stack and forward the UI"
 	@echo "                                Requires the reader database Secret; CHAT_VALUES is optional"
@@ -421,30 +419,23 @@ chat-ui:
 		service/$(CHAT_RELEASE)-frontend "$$port:80"
 
 # Chat suites use Surefire for unit tests and Failsafe for integration tests.
-.PHONY: chat-unit-test chat-integration-test chat-postgres-integration-test
+.PHONY: chat-unit-test chat-integration-test
 chat-unit-test:
 	$(CHAT_MAVEN) test
 
 chat-integration-test:
 	$(CHAT_MAVEN) -Dchat.skipUnitTests=true verify
 
-chat-postgres-integration-test:
-	$(CHAT_MAVEN) -Pchat-postgres verify
-
 # Reusable AI evaluations. No model/DB access in offline checks.
-.PHONY: chat-eval-test chat-eval-component-test chat-eval-build chat-eval-sql-test chat-eval-list chat-eval-model chat-eval-application
+.PHONY: chat-eval-test chat-eval-component-test chat-eval-build chat-eval-list chat-eval-model chat-eval-application
 chat-eval-test:
 	$(EVAL_MAVEN) test
 
 chat-eval-component-test:
-	$(CHAT_MAVEN) \
-		-Dtest=PromptBudgetTest,IntentOutputSchemaTest,ExplanationEvaluatorTest,ChatModelExecutorTest,ChatModelAvailabilityOllamaImplTest \
-		-Dit.test=ProductionEvaluationContractIT,GarminChatFlowIT,ChainWorkflowRefinementIT,ChatConfigurationIT verify
+	$(CHAT_MAVEN) verify
 
 chat-eval-build:
 	$(EVAL_MAVEN) -DskipTests package
-
-chat-eval-sql-test: chat-postgres-integration-test
 
 chat-eval-list: chat-eval-build
 	$(EVAL_CLI) list

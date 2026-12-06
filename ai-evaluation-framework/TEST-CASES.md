@@ -88,16 +88,5 @@ separate, opt-in checks.
 | Quality checks | Invalid and incorrect routing results, numeric hints, and required review. | [ResponseEvaluatorTest](src/test/java/dev/garmin/evaluation/evaluator/ResponseEvaluatorTest.java) |
 | Reporting and review | Exact rubric, bound hashes, status transitions, regression detection and latency statistics. | [ReportsTest](src/test/java/dev/garmin/evaluation/report/ReportsTest.java) |
 | CLI and HTTP | Public chatbot requests, Ollama provenance, timeout, redirects, private captures, review and comparison. | [EvaluationCliTest](src/test/java/dev/garmin/evaluation/cli/EvaluationCliTest.java) |
-| Production components | Prompt/schema compatibility, evidence serialization, routing validation and model advisor. | [ProductionEvaluationContractIT](../garmin-chat/backend/src/test/java/com/garmin/analytics/chat/integration/ProductionEvaluationContractIT.java) |
-| AI flow | Actual controller, orchestration and synthetic evidence with fake model responses. | [GarminChatFlowIT](../garmin-chat/backend/src/test/java/com/garmin/analytics/chat/integration/GarminChatFlowIT.java) |
-
-## SQL checks
-
-`make chat-eval-sql-test` runs the existing
-[PostgresMetricAggregationIT.java](../garmin-chat/backend/src/test/java/com/garmin/analytics/chat/integration/PostgresMetricAggregationIT.java)
-against an explicitly configured isolated database. It covers production SQL on
-synthetic CTE rows: all 15 approved metric/operation combinations, mixed missing
-and numeric data, actual zeros, date/profile filtering, and reader access rules.
-These are SQL integration checks, not LLM evaluations. See the test class for
-individual executable methods and the [technical reference](REFERENCE.md#sql-and-application-path)
-for setup requirements.
+| Production components | Spring wiring and Ollama tool request/response contract. | [ChatConfigurationIT](../garmin-chat/backend/src/test/java/com/garmin/analytics/chat/integration/ChatConfigurationIT.java) |
+| AI flow | Spring AI tool selection, synthetic readings and final model answers. | [GarminChatFlowIT](../garmin-chat/backend/src/test/java/com/garmin/analytics/chat/integration/GarminChatFlowIT.java) |

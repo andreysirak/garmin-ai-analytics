@@ -38,6 +38,8 @@ spring:
       max-attempts: 0
   http:
     clients:
+      imperative:
+        factory: jdk
       connect-timeout: 5s
       read-timeout: ${OLLAMA_REQUEST_TIMEOUT:300s}
 
@@ -45,11 +47,8 @@ garmin:
   chat:
     profile-id: ${GARMIN_CHAT_PROFILE_ID}
     timezone: ${GARMIN_CHAT_TIMEZONE:Europe/Oslo}
-    context-tokens: ${spring.ai.ollama.chat.num-ctx}
     response-tokens: ${GARMIN_CHAT_RESPONSE_TOKENS:1024}
     max-query-days: ${GARMIN_CHAT_MAX_QUERY_DAYS:31}
-    execution:
-      timeout: ${GARMIN_CHAT_EXECUTION_TIMEOUT:660s}
 
 management:
   endpoints:
@@ -68,5 +67,8 @@ management:
           include: livenessState
 
 logging:
-  pattern:
-    level: "%5p request_id=%X{chatRequestId:-none}"
+  level:
+    # Framework warnings in these categories can include provider bodies or tool arguments.
+    org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration: "OFF"
+    org.springframework.ai.tool.method.MethodToolCallback: "OFF"
+    org.springframework.ai.model.tool.DefaultToolCallingManager: "OFF"

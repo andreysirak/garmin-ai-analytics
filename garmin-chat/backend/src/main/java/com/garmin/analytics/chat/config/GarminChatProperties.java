@@ -11,6 +11,5 @@ import org.springframework.validation.annotation.Validated;
 public record GarminChatProperties(
     @NotNull @Positive Long profileId,
     @NotNull ZoneId timezone,
-    @Positive int contextTokens,
     @Positive int responseTokens,
     @Positive int maxQueryDays) {}

@@ -10,7 +10,9 @@ chat:
   timezone: Europe/Oslo
   responseTokens: 1024
   maxQueryDays: 31
-  # Raise this on slower CPUs; the frontend timeout adjusts automatically.
+  # Raise this on slower CPUs; applies per Ollama HTTP call.
   modelTimeoutSeconds: 300
-  # Optional total request deadline, including capability checks and SQL.
-  # executionTimeoutSeconds: 660
+
+frontend:
+  # Independent Nginx backend read timeout.
+  proxyReadTimeoutSeconds: 1800
