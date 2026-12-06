@@ -1,21 +1,18 @@
-"""Temporary archive fixtures and mocked generic loading; no database access."""
+"""Archive validation for Garmin Check operators."""
 
 import json
-from unittest.mock import MagicMock, patch
+from hashlib import sha256
 
 import pytest
 from airflow.exceptions import AirflowException
-from airflow.sdk import BaseOperator
 
-from garmin_airflow_operators import JsonArchiveLoadOperator
-from garmin_airflow_operators import json_archive_load_operator as loader_module
-from garmin_airflow_operators.json_archive_load_operator import read_json_archive
+from garmin_airflow_operators.data_check_operator import read_json_archive
 
 
-def test_reader_preserves_object_original_text_and_bytes(archive, payload):
+def test_reader_preserves_archive_and_returns_object(archive, payload):
     before = archive.read_bytes()
     result = read_json_archive(str(archive))
-    assert result == (payload, before.decode("utf-8"))
+    assert result == (payload, sha256(before).hexdigest())
     assert archive.read_bytes() == before
     assert (archive.parent / "_SUCCESS").read_bytes() == b""
 
@@ -90,7 +87,7 @@ def test_reader_accepts_contained_relative_filename(archive, filename):
         path.write_bytes(archive.read_bytes())
         (path.parent / "_SUCCESS").touch()
     result = read_json_archive(str(path))
-    assert result[1] == archive.read_bytes().decode("utf-8")
+    assert result[0]["userProfileId"] == 12
 
 
 @pytest.mark.parametrize("missing", ["_SUCCESS", "2026-11-09.json", "nonempty_marker", "marker_directory"])
@@ -108,73 +105,6 @@ def test_reader_requires_completed_archive(archive, missing):
         read_json_archive(str(archive))
     if archive.exists():
         assert archive.read_bytes() == before
-
-
-class SyntheticLoadOperator(JsonArchiveLoadOperator):
-    sql_package = "synthetic_sql_package"
-
-    def prepare_parameters(self, payload, raw_json):
-        return (payload["synthetic"], raw_json)
-
-
-def test_base_requires_sql_resource_constructor_argument():
-    with pytest.raises(TypeError, match="sql_resource"):
-        JsonArchiveLoadOperator(
-            task_id="unconfigured", processing_date="2026-11-09",
-            json_file="/tmp/response.json", postgres_conn_id="test",
-        )
-
-
-def test_generic_operator_delegates_parameters_and_loads_subclass_sql(archive, context):
-    class TestLoadOperator(SyntheticLoadOperator):
-        pass
-
-    archive.write_text('{"synthetic": "custom value"}\r\n')
-    task = TestLoadOperator(
-        task_id="custom_load", processing_date="{{ ds }}",
-        json_file=str(archive), postgres_conn_id="custom_postgres",
-        sql_resource="sql/synthetic.sql",
-    )
-    assert isinstance(task, BaseOperator)
-    task.render_template_fields(context)
-    resource = MagicMock()
-    resource.joinpath.return_value.read_text.return_value = "SELECT %s, %s::jsonb"
-    with patch.object(loader_module.resources, "files", return_value=resource) as files, \
-         patch.object(loader_module, "PostgresHook") as hook:
-        assert task.execute(context) is None
-    files.assert_called_once_with("synthetic_sql_package")
-    resource.joinpath.assert_called_once_with("sql/synthetic.sql")
-    hook.assert_called_once_with(postgres_conn_id="custom_postgres", log_sql=False)
-    hook.return_value.run.assert_called_once_with(
-        sql="SELECT %s, %s::jsonb",
-        parameters=("custom value", archive.read_bytes().decode("utf-8")), autocommit=False,
-    )
-    context["ti"].xcom_pull.assert_not_called()
-    context["ti"].xcom_push.assert_not_called()
-
-
-def test_subclass_must_implement_payload_validation(archive, context):
-    task = JsonArchiveLoadOperator(
-        task_id="incomplete", processing_date="2026-11-09",
-        json_file=str(archive), postgres_conn_id="test",
-        sql_resource="sql/daily_summary_upsert.sql",
-    )
-    with patch.object(loader_module, "PostgresHook") as hook, \
-         pytest.raises(NotImplementedError, match="prepare_parameters"):
-        task.execute(context)
-    hook.assert_not_called()
-
-
-@pytest.mark.parametrize("error", [FileNotFoundError(), UnicodeError(), ModuleNotFoundError()])
-def test_missing_or_invalid_sql_fails_before_database(task, context, error):
-    task.render_template_fields(context)
-    resource = MagicMock()
-    resource.joinpath.return_value.read_text.side_effect = error
-    with patch.object(loader_module.resources, "files", return_value=resource), \
-         patch.object(loader_module, "PostgresHook") as hook, \
-         pytest.raises(AirflowException, match="Cannot read packaged SQL resource"):
-        task.execute(context)
-    hook.assert_not_called()
 
 
 def test_reader_requires_marker_in_the_files_own_parent(archive):

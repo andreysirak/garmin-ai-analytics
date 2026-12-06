@@ -39,7 +39,7 @@ Without a test DSN the PostgreSQL cases skip. No Garmin API calls or personal
 responses are used. The raw-ingestion regression tests continue to cover
 unchanged archival of response bytes.
 
-See the [current contract and upgrade requirements](../postgresql.md#daily-summary-staging-contract-37).
+See the [Daily Summary V1 staging contract](../postgresql.md#daily-summary-v1-contract-37).
 
 ## Results
 

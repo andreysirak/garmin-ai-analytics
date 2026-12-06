@@ -2,38 +2,28 @@
 
 Set GARMIN_STAGING_TEST_DSN to its bootstrap-admin DSN. Never use a real database:
 these tests install application roles and create/drop synthetic staging tables.
-SQL runs via the real V1 operators and PostgresHook using the restricted
-schema-manager/loader logins. V1 staging is temporarily disabled in the DAG.
+SQL runs with the restricted schema-manager/loader roles. V1 remains disabled in the DAG.
 """
 
 import json
 import os
-import secrets
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from airflow.providers.postgres.hooks.postgres import USE_PSYCOPG3
-
-if USE_PSYCOPG3:
-    from psycopg.errors import RaiseException, UntranslatableCharacter
-else:
-    from psycopg2.errors import RaiseException, UntranslatableCharacter
+from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("GARMIN_STAGING_TEST_DSN"),
     reason="Requires a disposable PostgreSQL database via GARMIN_STAGING_TEST_DSN",
 )
-ROOT = Path(__file__).resolve().parents[2]
-TABLE = "staging.stg_garmin_daily_summary"
+SCHEMA_NAME = "staging"
+TABLE_NAME = "stg_garmin_daily_summary"
+TABLE = f"{SCHEMA_NAME}.{TABLE_NAME}"
 
 
 @pytest.fixture
-def staging(postgres):
-    from airflow.providers.common.sql.operators.sql import (
-        BaseHook,
-        SQLExecuteQueryOperator,
-    )
+def staging(postgres, parsed_dag):
+    from airflow.providers.common.sql.operators.sql import BaseHook
     from airflow.sdk import Connection
 
     admin, password = postgres
@@ -50,15 +40,19 @@ def staging(postgres):
     task = SQLExecuteQueryOperator(
         task_id="ensure_daily_summary_staging",
         conn_id="garmin_analytics_schema",
-        sql=(ROOT / "airflow/dags/sql/ensure_daily_summary_staging.sql").read_text(encoding="utf-8"),
+        params={"schema_name": SCHEMA_NAME, "table_name": TABLE_NAME},
+        sql="sql/ensure_daily_summary_staging.sql",
         autocommit=False,
         split_statements=False,
         do_xcom_push=False,
     )
 
+    context = {"params": dict(task.params)}
+    task.render_template_fields(context, jinja_env=parsed_dag.get_template_env())
+
     def execute():
         with patch.object(BaseHook, "get_connection", return_value=connection):
-            task.execute({})
+            task.execute(context)
 
     try:
         yield admin, execute
@@ -67,9 +61,6 @@ def staging(postgres):
         with admin.cursor() as cursor:
             cursor.execute(f"DROP TABLE IF EXISTS {TABLE} CASCADE")
         admin.commit()
-
-
-PAYLOAD_CHECK = "stg_garmin_daily_summary_payload_object"
 
 
 def table_snapshot(connection):
@@ -144,7 +135,7 @@ def test_non_object_payload_is_rejected(staging, payload):
     execute()
     with admin.cursor() as cursor:
         cursor.execute("SET SESSION AUTHORIZATION garmin_loader")
-        with pytest.raises(psycopg2.errors.CheckViolation, match=PAYLOAD_CHECK):
+        with pytest.raises(psycopg2.errors.CheckViolation):
             cursor.execute(f"INSERT INTO {TABLE} (user_profile_id, calendar_date, payload) "
                            "VALUES (%s, %s, %s::jsonb)",
                            (12, "2026-11-09", json.dumps(payload)))
@@ -173,190 +164,17 @@ def test_empty_object_is_allowed_without_metric_quality_checks(staging):
         assert cursor.fetchall() == [({},)]
 
 
-@pytest.mark.parametrize("ddl, section", [
-    ("DROP COLUMN payload CASCADE", "columns"),
-    ("ALTER COLUMN calendar_date TYPE timestamp without time zone", "columns"),
-    ("ALTER COLUMN user_profile_id TYPE integer", "columns"),
-    ("ALTER COLUMN payload DROP NOT NULL", "columns"),
-    ("ALTER COLUMN payload SET DEFAULT '{}'::jsonb", "columns"),
-    ("ADD COLUMN unexpected text", "columns"),
-    ("DROP CONSTRAINT stg_garmin_daily_summary_pkey", "constraints"),
-    ("DROP CONSTRAINT stg_garmin_daily_summary_pkey, ADD PRIMARY KEY (user_profile_id)", "constraints"),
-    (("DROP CONSTRAINT stg_garmin_daily_summary_pkey, "
-      "ADD PRIMARY KEY (user_profile_id, calendar_date) DEFERRABLE"), "constraints"),
-    (f"DROP CONSTRAINT {PAYLOAD_CHECK}", "constraints"),
-    ((f"DROP CONSTRAINT {PAYLOAD_CHECK}, "
-      "ADD CHECK (jsonb_typeof(payload) IN ('object', 'array'))"), "constraints"),
-    ((f"DROP CONSTRAINT {PAYLOAD_CHECK}, "
-      "ADD CHECK (jsonb_typeof(payload) = 'object') NOT VALID"), "constraints"),
-])
-def test_incompatible_schema_requires_migration_without_altering_table(staging, ddl, section):
+def test_setup_leaves_existing_table_with_schema_drift_and_rows_intact(staging, summary_payload):
     admin, execute = staging
     execute()
     with admin.cursor() as cursor:
-        cursor.execute(f"ALTER TABLE {TABLE} {ddl}")
-    admin.commit()
-    before = table_snapshot(admin)
-    with pytest.raises(RaiseException, match=rf"Schema migration required.*{section}: expected.*found"):
-        execute()
-    assert table_snapshot(admin) == before
-
-
-def test_extra_unique_index_requires_migration(staging):
-    admin, execute = staging
-    execute()
-    with admin.cursor() as cursor:
-        cursor.execute(f"CREATE UNIQUE INDEX unexpected_unique ON {TABLE} (user_profile_id)")
-    admin.commit()
-    with pytest.raises(RaiseException, match="indexes: expected only a valid"):
-        execute()
-
-
-def test_constraint_names_do_not_affect_compatibility(staging):
-    admin, execute = staging
-    execute()
-    with admin.cursor() as cursor:
-        cursor.execute(f"ALTER TABLE {TABLE} RENAME CONSTRAINT stg_garmin_daily_summary_pkey TO renamed_key")
-        cursor.execute(f"ALTER TABLE {TABLE} RENAME CONSTRAINT {PAYLOAD_CHECK} TO renamed_check")
-    admin.commit()
-    execute()
-
-
-def test_view_cannot_masquerade_as_the_staging_table(staging):
-    admin, execute = staging
-    with admin.cursor() as cursor:
-        cursor.execute(f"CREATE VIEW {TABLE} AS SELECT 1 AS user_profile_id")
-    admin.commit()
-    try:
-        with pytest.raises(RaiseException, match="expected an ordinary table"):
-            execute()
-    finally:
-        with admin.cursor() as cursor:
-            cursor.execute(f"DROP VIEW {TABLE}")
-        admin.commit()
-
-
-@pytest.fixture
-def loader(staging):
-    """Real load operator -> Connection -> PostgresHook -> restricted login."""
-    from airflow.providers.common.sql.operators.sql import BaseHook
-    from airflow.sdk import Connection
-    from garmin_airflow_operators import GarminDailySummaryLoadOperator
-    from psycopg2 import sql
-
-    admin, ensure_staging = staging
-    ensure_staging()
-    password = secrets.token_urlsafe(32)
-    with admin.cursor() as cursor:
-        cursor.execute(sql.SQL("ALTER ROLE garmin_loader PASSWORD {}").format(sql.Literal(password)))
-    admin.commit()
-    settings = admin.get_dsn_parameters()
-    connection = Connection(
-        conn_id="garmin_analytics_loader", conn_type="postgres",
-        host=settings["host"], port=int(settings["port"]), schema="garmin_analytics",
-        login="garmin_loader", password=password,
-    )
-
-    def execute(directory):
-        task = GarminDailySummaryLoadOperator(
-            task_id="load_daily_summary_staging",
-            json_file=str(directory / "2026-11-09.json"),
-            processing_date="2026-11-09",
-            postgres_conn_id="garmin_analytics_loader",
+        cursor.execute(f"ALTER TABLE {TABLE} ADD COLUMN existing_column text")
+        cursor.execute(f"CREATE UNIQUE INDEX existing_unique ON {TABLE} (user_profile_id)")
+        cursor.execute(
+            f"INSERT INTO {TABLE} VALUES (12, '2026-11-09', %s::jsonb, 'keep me')",
+            (json.dumps(summary_payload),),
         )
-
-        def get_connection(conn_id):
-            assert conn_id == "garmin_analytics_loader"
-            return connection
-
-        with patch.object(BaseHook, "get_connection", side_effect=get_connection):
-            task.execute({})
-
-    return admin, execute
-
-
-def write_loader_archive(tmp_path, payload, attempt=4):
-    directory = tmp_path / "daily-summary/2026-11-09" / str(attempt)
-    directory.mkdir(parents=True)
-    path = directory / "2026-11-09.json"
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    (directory / "_SUCCESS").touch()
-    return path
-
-
-def test_loader_inserts_replays_and_replaces_full_payload(loader, tmp_path, summary_payload):
-    admin, execute = loader
-    archive = write_loader_archive(tmp_path, summary_payload)
-    original = archive.read_bytes()
-
-    def rows():
-        with admin.cursor() as cursor:
-            cursor.execute(f"SELECT user_profile_id, calendar_date::text, payload FROM {TABLE}")
-            return cursor.fetchall()
-
-    execute(archive.parent)
-    assert rows() == [(12, "2026-11-09", summary_payload)]
-    execute(archive.parent)
-    assert rows() == [(12, "2026-11-09", summary_payload)]
-
-    corrected = {**summary_payload, "totalSteps": 9200, "newField": "Garmin's correction"}
-    corrected.pop("unknownGarminField")
-    corrected["bodyBatteryActivityEventList"] = [{"eventType": "REST", "bodyBatteryImpact": 5}]
-    correction = write_loader_archive(tmp_path, corrected, attempt=5)
-    corrected_bytes = correction.read_bytes()
-    execute(correction.parent)
-    assert rows() == [(12, "2026-11-09", corrected)]
-    assert archive.read_bytes() == original
-    assert correction.read_bytes() == corrected_bytes
-    assert (archive.parent / "_SUCCESS").read_bytes() == b""
-
-
-@pytest.mark.parametrize("bad_payload, error", [
-    (b'{"userProfileId":', "not valid JSON"),
-    (b'{"userProfileId":12,"calendarDate":"2026-11-08"}', "does not match"),
-])
-def test_loader_invalid_archive_cannot_write(loader, tmp_path, summary_payload, bad_payload, error):
-    from airflow.exceptions import AirflowException
-    from airflow.providers.postgres.hooks.postgres import PostgresHook
-
-    admin, execute = loader
-    archive = write_loader_archive(tmp_path, summary_payload)
-    execute(archive.parent)
+    admin.commit()
     before = table_snapshot(admin)
-    invalid = write_loader_archive(tmp_path, {}, attempt=5)
-    invalid.write_bytes(bad_payload)
-    with patch.object(PostgresHook, "get_conn") as connect, \
-         pytest.raises(AirflowException, match=error):
-        execute(invalid.parent)
-    connect.assert_not_called()
+    execute()
     assert table_snapshot(admin) == before
-    assert invalid.read_bytes() == bad_payload
-
-
-def test_loader_preserves_json_numeric_precision(loader, tmp_path, summary_payload):
-    admin, execute = loader
-    archive = write_loader_archive(tmp_path, summary_payload)
-    precise = "0.12345678901234567890123456789"
-    contents = archive.read_text().rstrip()[:-1] + ', "precise": ' + precise + "}\n"
-    archive.write_text(contents)
-    execute(archive.parent)
-    with admin.cursor() as cursor:
-        cursor.execute(f"SELECT payload ->> 'precise' FROM {TABLE}")
-        assert cursor.fetchall() == [(precise,)]
-    assert archive.read_text() == contents
-
-
-def test_loader_database_rejection_preserves_committed_row_and_archives(loader, tmp_path, summary_payload):
-    admin, execute = loader
-    archive = write_loader_archive(tmp_path, summary_payload)
-    original = archive.read_bytes()
-    execute(archive.parent)
-    before = table_snapshot(admin)
-    # JSON permits NUL escapes, but PostgreSQL JSONB cannot store them.
-    rejected = write_loader_archive(tmp_path, {**summary_payload, "unsupported": "\x00"}, attempt=5)
-    rejected_bytes = rejected.read_bytes()
-    with pytest.raises(UntranslatableCharacter):
-        execute(rejected.parent)
-    assert table_snapshot(admin) == before
-    assert archive.read_bytes() == original
-    assert rejected.read_bytes() == rejected_bytes

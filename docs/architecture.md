@@ -117,10 +117,9 @@ kind cluster "garmin-ai-analytics"
 - DAGs: `airflow/dags` is mounted from the host into the kind node and into Airflow.
 - `garmin_daily_pipeline` owns the daily workflow from ingestion through future
   analytics stages. It currently runs token validation before either independent
-  Java ingestion task. Independently, `ensure_daily_summary_staging` creates and
-  verifies the full-response JSONB staging table in one transaction.
-  `load_daily_summary_staging` waits for both setup and daily-summary ingestion,
-  then validates and upserts that successful archive through `garmin_analytics_loader`.
+  Java ingestion task. Setup creates the configured Daily Summary V2 and Sleep
+  staging tables if missing. Each loader waits for setup and its source's
+  availability check, then upserts the archive through `garmin_analytics_loader`.
 - The auth Pod runs in `garmin-auth`; its ServiceAccount may get and update only
   the named `garmin-access-token` Secret in `airflow-jobs`.
 - Airflow has a separate, namespace-scoped Pod-launcher Role in both job
@@ -132,23 +131,17 @@ kind cluster "garmin-ai-analytics"
 Implemented ingestion flow: Garmin Personal API key -> cached bearer token ->
 daily summary/sleep JSON -> syntax validation -> unchanged raw JSON files on
 `garmin-raw-data`.
-The analytics PostgreSQL instance can be deployed separately. The daily DAG
-creates/verifies `staging.stg_garmin_daily_summary`: one row per user/date with
-the full parsed response in `payload jsonb`. Nested Body
-Battery events stay inside the payload. Raw archive bytes remain unchanged.
-The `GarminDailySummaryLoadOperator` in the standalone `garmin-airflow-operators`
-project inherits archive reading and database execution from `JsonArchiveLoadOperator`.
-The DAG passes `json_file=ingest_daily_summary.output_json_file`; Airflow resolves
-that named XCom reference to the successful ingestion file path. The loader opens
-that exact absolute file path and requires an empty
-`_SUCCESS` marker in its parent. The subclass
-validates the profile/date key against the processing date and selects its
-packaged `sql/daily_summary_upsert.sql` through the base constructor before
-opening a transaction. Both setup and UPSERT SQL name the fixed
-`staging.stg_garmin_daily_summary` table. Corrected responses replace the
-entire payload on the same key. With LocalExecutor, the scheduler reads the
+The analytics PostgreSQL instance can be deployed separately. The DAG supplies
+the schema and table to each setup and load pair. Sleep stores one full parsed
+response per user and date in `payload jsonb`. Daily Summary V2 stores one
+`data[]` object per user and date along with its archive path. Daily Summary V1
+is disabled. Airflow resolves each loader's named XCom reference to the exact
+archive file published by ingestion. Check validates the archive, its empty
+`_SUCCESS` marker, and data availability. `GarminJsonToPostgresOperator` reads
+the same file and binds its JSON text for the UPSERT using Airflow's SQL
+operator. The UPSERT verifies the SHA-256 digest returned by Check. Corrected responses replace the payload on the same business key, and
+raw archive bytes stay intact. With LocalExecutor, the scheduler reads the
 existing kind archive mount read-only and receives its host GID through Makefile.
-Sleep loading and typed SQL views for selected metrics remain follow-up steps.
 
 ## Java ingestion boundaries
 

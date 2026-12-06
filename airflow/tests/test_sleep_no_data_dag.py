@@ -38,6 +38,7 @@ def test_check_failure_blocks_only_its_staging_loader(
     result = subprocess.run(
         [sys.executable, "-c", """
 import sys
+from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
 
@@ -85,9 +86,11 @@ assert run.state == DagRunState.FAILED
 run_sql.assert_called_once()
 parameters = run_sql.call_args.kwargs["parameters"]
 archive = root / available.replace("_", "-") / "2026-11-09.json"
-assert archive.read_text(encoding="utf-8") in parameters
+assert parameters["payload"] == archive.read_bytes().decode("utf-8")
+assert parameters["archive_sha256"] == sha256(archive.read_bytes()).hexdigest()
+assert not dag.get_task(f"load_{available}_staging").do_xcom_push
 if available == "sleep":
-    assert parameters[0] == 12
+    assert parameters["processing_date"] == "2026-11-09"
 """, str(tmp_path), unavailable_source],
         env={
             **os.environ,
@@ -96,6 +99,7 @@ if available == "sleep":
             "AIRFLOW__CORE__DAGS_FOLDER": str(Path(__file__).resolve().parents[1] / "dags"),
             "AIRFLOW__CORE__LOAD_EXAMPLES": "False",
             "AIRFLOW__DATABASE__SQL_ALCHEMY_CONN": f"sqlite:///{tmp_path / 'airflow.db'}",
+            "AIRFLOW_CONN_GARMIN_ANALYTICS_LOADER": "postgres://garmin_loader@localhost/garmin_analytics",
         },
         capture_output=True,
         check=False,

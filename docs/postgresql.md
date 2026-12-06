@@ -258,16 +258,44 @@ References: [Bitnami PostgreSQL chart](https://github.com/bitnami/charts/tree/ma
 [Kubernetes persistent volume lifecycle](https://kubernetes.io/docs/concepts/storage/persistent-volumes/).
 
 
-## Daily-summary staging contract (#37)
+## Staging setup and loading
 
-`garmin_daily_pipeline.ensure_daily_summary_staging` runs independently of Garmin
-authentication and ingestion. Its `SQLExecuteQueryOperator` uses only Airflow
-Connection `garmin_analytics_schema` (login `garmin_schema_manager`). The versioned
-SQL runs as one transaction with autocommit disabled and assumes `garmin_owner`
-locally, preserving the existing owner/default-grant setup and separate loader
-Connection `garmin_analytics_loader`.
+`garmin_daily_pipeline.py` defines `STAGING_SCHEMA`, `SUMMARY_V2_TABLE`, and
+`SLEEP_TABLE`. The DAG passes the same `schema_name` and `table_name` to each
+setup and load pair. Setup uses fixed Airflow task params and a SQL template
+filter that validates and quotes each identifier. Loaders use the same
+identifier validation and bind the row values through the PostgreSQL driver.
 
-The task creates `garmin_analytics.staging.stg_garmin_daily_summary` when missing:
+Setup runs independently of Garmin authentication and ingestion. It uses
+Airflow Connection `garmin_analytics_schema` (login `garmin_schema_manager`)
+and assumes `garmin_owner` for the transaction. The configured schema must
+already exist with the appropriate grants. Load tasks use the separate
+`garmin_analytics_loader` connection.
+
+`CREATE TABLE IF NOT EXISTS` applies the column definitions, primary key,
+and JSONB check when it creates a table. It leaves an existing table and its
+rows intact and does not validate the existing table structure. Schema
+validation and migrations are tracked in [issue #48](https://github.com/andreysirak/garmin-ai-analytics/issues/48).
+
+### Archive checks and loading
+
+Each active Check task validates the archive and the source's availability,
+profile IDs, and processing dates. Daily Summary V2 also checks record UUIDs and
+rejects duplicate profile/date keys. Sleep permits a JSON null date and uses
+the resolved processing date for that row.
+
+Both Load tasks use `GarminJsonToPostgresOperator` with their own packaged SQL.
+They bind the original JSON text in one transaction through
+`garmin_analytics_loader`. The UPSERT checks the SHA-256 digest returned by
+Check before writing rows. XCom carries the archive path and digest.
+Sleep stores the full response, while Daily Summary V2 stores one JSONB object
+per record with its archive path. The UPSERTs retain one row per profile/date
+key and apply corrections when that key appears again.
+
+### Daily Summary V1 contract (#37)
+
+Daily Summary V1 is disabled in the DAG. Its setup SQL defines the following
+columns for the legacy table.
 
 | Column | Type | Required meaning |
 | --- | --- | --- |
@@ -282,47 +310,6 @@ by this structural check. Metric completeness, value ranges, and agreement
 between the business key and payload fields belong to downstream quality checks.
 No metric columns, event tables, or timestamp columns are created here.
 
-### Raw archive, loader, and typed views
-
-The original Garmin response remains unchanged in the raw archive, including
-whitespace and original timestamp/numeric representations. JSONB holds the full
-**parsed response**, not a byte-for-byte copy. It retains nested objects, lists,
-nulls, unknown response fields, and all Body Battery feedback/activity events
-inside `payload`; the loader must not project only a known subset of fields.
-Timestamp strings, whether offsetless or containing `Z`/another offset, stay
-strings in the payload without timezone conversion.
-
-`load_daily_summary_staging` (#38) configures `GarminDailySummaryLoadOperator` from
-`garmin_airflow_operators.daily_summary_load_operator` in the standalone
-`garmin-airflow-operators/` project. It inherits archive validation and database
-execution from `JsonArchiveLoadOperator`. The DAG supplies
-`json_file=ingest_daily_summary.output_json_file`, the templated processing date,
-and PostgreSQL Connection ID. The daily-summary subclass passes
-`sql_resource="sql/daily_summary_upsert.sql"` explicitly to the base constructor;
-it does not define a resource class attribute. Setup and loading target the
-fixed `staging.stg_garmin_daily_summary` table in their SQL files. There are no
-schema/table constructor arguments, dynamic SQL identifiers, or identifier filters.
-After successful ingestion, the producer publishes the exact full JSON path under
-`OUTPUT_JSON_FILE_XCOM_KEY` (`output_json_file`) and retains the legacy directory
-XCom. Airflow resolves the named file reference before loader execution. The
-loader opens that path directly without an internal `xcom_pull`, filename
-construction, or latest-attempt search. `json_file` and `processing_date` are
-template fields; the latter verifies the payload date independently of its filename.
-The file path must be absolute and comes directly from ingestion; no archive
-root is configured in either loader class. The file's parent
-must contain an empty `_SUCCESS` marker, and JSON/marker symlinks must resolve
-within that parent.
-It validates an object with a positive integer `userProfileId` that fits bigint
-and a valid `calendarDate` in `YYYY-MM-DD` form matching the DAG's processing date.
-Missing files, invalid JSON/keys, and date mismatches fail before database access.
-The task stores that key and the complete object in one transaction using
-parameterized SQL with autocommit disabled through `garmin_analytics_loader`.
-Only the key and payload are stored in PostgreSQL; original response bytes stay
-in the raw archive. `ON CONFLICT (user_profile_id, calendar_date) DO UPDATE`
-replaces the full payload, including Garmin corrections, while keeping earlier
-raw files available for replay. The load task depends on **both**
-`ensure_daily_summary_staging` and `ingest_daily_summary` with `all_success`.
-
 The current LocalExecutor runs Python tasks in the scheduler. Its Helm values
 mount the existing kind node directory `/mnt/garmin-raw-data` read-only at
 `/data/raw/garmin`; Makefile passes the archive's host GID as a scheduler
@@ -335,38 +322,6 @@ Typed SQL views will later extract only metrics needed for analysis from the
 JSONB object. Timestamp interpretation and explicit GMT/local timezone rules
 belong to those typed projections, with tests independent of the session timezone.
 Nested events remain in the payload until an actual query needs another model.
-Typed views, sleep loading, and downstream row-quality tasks remain separate steps.
-
-### Exact versioned schema-contract verification
-
-An empty temporary contract table provides a single definition for creation and
-verification; it disappears on commit or rollback. Verification compares exactly
-three column names, types/precision, nullability, defaults, and identity/generated
-properties. It also compares constraint definitions (including CHECK validation
-state) and requires one valid, immediate primary unique index. Constraint names
-and physical column order may differ, and extra nonunique indexes are allowed.
-Additional columns, constraints, or unique indexes require a reviewed contract
-change, even if an extra nullable column would allow some loader writes.
-
-Reruns preserve existing schema and rows. This task reads PostgreSQL metadata,
-not stored health data, and never repairs, truncates, or replaces an existing
-table. Errors include the expected and actual contract and a migration hint.
-The `ACCESS SHARE` lock blocks operations requiring `ACCESS EXCLUSIVE` until
-transaction completion; compatible concurrent DDL is still possible, so schema
-changes must be coordinated with daily runs.
-
-### Existing tables
-
-An existing table with a different definition fails verification with
-`Schema migration required ... expected three-column JSONB contract`.
-Schema setup never drops columns or changes existing rows automatically. Apply
-any required schema change separately before rerunning the task, or use a fresh
-database. Original archived responses remain available for replay.
-
-The Connection-name upgrade instructions above still apply independently: keep
-`garmin_schema_manager` and the separate loader login. Their connection settings
-are now derived from `credentials.local.json`; adopt existing passwords and keep
-the original Fernet key when encryption is enabled. See [credential setup](credentials.md).
 
 ### Verification
 
