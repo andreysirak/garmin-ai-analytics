@@ -185,6 +185,32 @@ def test_empty_response_loads_zero_rows_and_preserves_existing_records(
     assert staged_rows(admin) == [(6201083, "2026-11-09", summary_v2_record, str(archive))]
 
 
+def test_v2_check_uses_current_archive_even_when_an_older_row_exists(
+    summary_v2_staging, write_summary_v2_archive, summary_v2_record, dag
+):
+    admin, ensure, load = summary_v2_staging
+    ensure()
+
+    def check(archive):
+        task = deepcopy(dag.get_task("check_daily_summary_v2_data"))
+        context = {"ti": SimpleNamespace(xcom_pull=lambda **_: str(archive))}
+        task.render_template_fields(context, jinja_env=dag.get_template_env())
+        task.execute(context)
+
+    empty = write_summary_v2_archive({"data": []})
+    with pytest.raises(AirflowException, match="Daily Summary V2: no data available"):
+        check(empty)
+
+    present = write_summary_v2_archive({"data": [summary_v2_record]}, attempt=2)
+    check(present)
+    load(present)
+
+    current = write_summary_v2_archive({"data": []}, attempt=3)
+    with pytest.raises(AirflowException, match="Daily Summary V2: no data available"):
+        check(current)
+    assert staged_rows(admin) == [(6201083, "2026-11-09", summary_v2_record, str(present))]
+
+
 def test_duplicate_response_cannot_change_staging(
     summary_v2_staging, write_summary_v2_archive, summary_v2_record
 ):

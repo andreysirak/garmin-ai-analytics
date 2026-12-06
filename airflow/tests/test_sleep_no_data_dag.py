@@ -1,4 +1,4 @@
-"""Verify the authenticated archive handoff for a no-data Sleep load."""
+"""Verify that missing data blocks only the corresponding staging loader."""
 
 import json
 import os
@@ -6,31 +6,38 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 
-def test_no_sleep_data_does_not_fail_the_dag_run(tmp_path):
-    archive = tmp_path / "sleep" / "2026-11-09.json"
-    archive.parent.mkdir()
-    archive.write_text(json.dumps({
-        "id": None,
-        "userProfilePK": None,
-        "calendarDate": None,
-        "sleepTimeSeconds": None,
-        "napTimeSeconds": None,
-        "sleepWindowConfirmed": None,
-        "deviceRemCapable": False,
-        "retro": False,
-    }), encoding="utf-8")
-    (archive.parent / "_SUCCESS").touch()
-    summary = tmp_path / "daily-summary" / "2026-11-09.json"
-    summary.parent.mkdir()
-    summary.write_text('{"userProfileId":12,"calendarDate":"2026-11-09"}', encoding="utf-8")
-    (summary.parent / "_SUCCESS").touch()
 
-    # Run with a fresh metadata DB and use the actual Sleep ingestion XCom handoff.
+@pytest.mark.parametrize(("unavailable_source", "sleep_id", "profile_id"), [
+    ("sleep", None, 12),
+    ("sleep", 100, None),
+    ("sleep", 100, False),
+    ("daily_summary_v2", 100, 12),
+])
+def test_check_failure_blocks_only_its_staging_loader(
+    tmp_path, unavailable_source, sleep_id, profile_id, summary_v2_record
+):
+    payloads = {
+        "daily-summary-v2": {
+            "data": [] if unavailable_source == "daily_summary_v2" else [summary_v2_record],
+        },
+        "sleep": {
+            "id": sleep_id,
+            "userProfilePK": profile_id,
+            "calendarDate": "2026-11-09",
+        },
+    }
+    for source, payload in payloads.items():
+        directory = tmp_path / source
+        directory.mkdir()
+        (directory / "2026-11-09.json").write_text(json.dumps(payload), encoding="utf-8")
+        (directory / "_SUCCESS").touch()
+
+    # Use real task dependencies and ingestion XCom handoffs with isolated metadata.
     result = subprocess.run(
         [sys.executable, "-c", """
 import sys
-from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -46,28 +53,42 @@ bag = DagBag(dag_folder=conf.get("core", "dags_folder"))
 assert not bag.import_errors, bag.import_errors
 dag = bag.dags["garmin_daily_pipeline"]
 root = Path(sys.argv[1])
-for source in ("sleep", "daily_summary"):
+unavailable = sys.argv[2]
+available = "sleep" if unavailable == "daily_summary_v2" else "daily_summary_v2"
+for source in ("sleep", "daily_summary_v2"):
     ingestion = dag.get_task(f"ingest_{source}")
     ingestion.mount_path = str(root)
     ingestion.output_dir = str(root / source.replace("_", "-"))
-    ingestion.retries = 0
-dag.get_task("load_sleep_staging").retries = 0
+for task in dag.tasks:
+    task.retries = 0
+
 with (
     patch.object(KubernetesPodOperator, "execute", return_value=None),
     patch.object(PostgresHook, "run") as run_sql,
 ):
     run = dag.test(
         run_conf={"date": "2026-11-09"},
-        mark_success_pattern=r"(?!ingest_sleep$|ingest_daily_summary$|load_sleep_staging$).*",
+        mark_success_pattern=r"^(ensure_garmin_token|ensure_.*_staging)$",
     )
+
+def state(task_id):
+    return run.get_task_instance(task_id).state
+
+assert state(f"ingest_{unavailable}") == TaskInstanceState.SUCCESS
+assert state(f"ingest_{available}") == TaskInstanceState.SUCCESS
+assert state(f"check_{unavailable}_data") == TaskInstanceState.FAILED
+assert state(f"load_{unavailable}_staging") == TaskInstanceState.UPSTREAM_FAILED
+assert state(f"check_{available}_data") == TaskInstanceState.SUCCESS
+assert state(f"load_{available}_staging") == TaskInstanceState.SUCCESS
+assert run.state == DagRunState.FAILED
+
 run_sql.assert_called_once()
-assert run_sql.call_args.kwargs["parameters"] == (
-    12, date(2026, 11, 9), (root / "sleep" / "2026-11-09.json").read_text(encoding="utf-8"),
-)
-assert run.get_task_instance("ingest_sleep").state == TaskInstanceState.SUCCESS
-assert run.get_task_instance("load_sleep_staging").state == TaskInstanceState.SUCCESS
-assert run.state == DagRunState.SUCCESS
-""", str(tmp_path)],
+parameters = run_sql.call_args.kwargs["parameters"]
+archive = root / available.replace("_", "-") / "2026-11-09.json"
+assert archive.read_text(encoding="utf-8") in parameters
+if available == "sleep":
+    assert parameters[0] == 12
+""", str(tmp_path), unavailable_source],
         env={
             **os.environ,
             "AIRFLOW_HOME": str(tmp_path),

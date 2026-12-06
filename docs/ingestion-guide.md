@@ -40,16 +40,15 @@ Airflow rejects deletion while task instances are marked running; this target
 does not change their states. The Python DAG file remains and will be discovered
 again. Connections, Variables, raw archives, and analytics data are preserved.
 
-`garmin_daily_pipeline` authenticates and archives Daily Summary V1, Daily Summary
-V2, and Sleep data, creates or verifies each JSONB staging table, and loads the
-successful archives. The V1 and Sleep loaders use `garmin_analytics_loader`
-to upsert the complete response per user/date, replacing the payload on reruns
-while preserving raw archive files.
-Sleep staging also waits for the same run's Daily Summary ingestion. When Garmin
-returns a null Sleep `userProfilePK`, the loader validates the date and profile
-ID from that run's completed Daily Summary archive. A null Sleep `calendarDate`
-uses the run's processing date. Both fallbacks supply only the PostgreSQL key.
-The stored Sleep JSONB still contains the original null fields.
+`garmin_daily_pipeline` authenticates and archives Daily Summary V2 and Sleep
+independently. Each source checks its current archive before staging. Daily
+Summary V1 tasks are temporarily disabled.
+
+The Sleep check requires a non-null `id` and a positive bigint `userProfilePK`
+in the current Sleep archive. Sleep staging uses the existing
+`(user_profile_id, calendar_date)` primary key. A null `calendarDate` uses the
+run's processing date for that key and remains null in the stored JSONB. A
+replay or correction upserts the original payload for the same profile and date.
 Loading operators live in the standalone [garmin-airflow-operators](../garmin-airflow-operators/README.md)
 Python project; ingestion remains in `garmin-integration`. Typed SQL views remain
 a follow-up step. See the
@@ -69,11 +68,11 @@ output_dir=f"{MOUNT_PATH}/sleep/{ATTEMPT_PATH}",
 mount_path=MOUNT_PATH,
 ```
 
-The template renders this layout (`daily-summary-v2` and `sleep` use sibling directories):
+The template renders this layout (`sleep` uses a sibling directory):
 
 ```text
 data/raw/garmin/
-└── daily-summary/
+└── daily-summary-v2/
     └── 2026-11-10/
         ├── 1/
         │   └── 2026-11-10.json
@@ -84,7 +83,7 @@ data/raw/garmin/
 
 The DAG uses the requested date in `YYYY-MM-DD` format and the numeric
 `ti.try_number`, with no run directory. On the local Mac, for example:
-`/Users/andriisirak/garmin-ai-analytics/data/raw/garmin/daily-summary/2026-11-10/4/2026-11-10.json`.
+`/Users/andriisirak/garmin-ai-analytics/data/raw/garmin/daily-summary-v2/2026-11-10/4/2026-11-10.json`.
 The operator forwards the rendered directory unchanged to Java and XCom. The same
 endpoint, date, and try number select the same directory across DAG runs; Java
 rejects a nonempty attempt directory and preserves earlier files. Another download
@@ -92,11 +91,10 @@ of the same date needs a different try number.
 
 | Task | Endpoint | Explicit query parameters |
 | --- | --- | --- |
-| `ingest_daily_summary` | `/usersummary-service/usersummary/daily` | `calendarDate=<requested-date>` |
 | `ingest_daily_summary_v2` | `/usersummary-service/v2/dailysummaries` | `startDate=<requested-date>`, `endDate=<requested-date>` |
 | `ingest_sleep` | `/sleep-service/sleep/dailySleep` | `date=<requested-date>` |
 
-All three run `java -jar /app/garmin-data-ingestion.jar`. The requested date comes from
+Both run `java -jar /app/garmin-data-ingestion.jar`. The requested date comes from
 run configuration, then `params.date`, then the logical date (or run start date
 when no logical date is available). Each task has its own Airflow retries.
 
@@ -108,9 +106,8 @@ passed to Java through `--output-dir`; Java creates `<requested-date>.json` and
 require `_SUCCESS` in that directory before reading JSON.
 
 Ingestion also publishes the full `<output-dir>/<requested-date>.json` path under
-`output_json_file`. The daily-summary DAG passes
-`json_file=ingest_daily_summary.output_json_file` to the loader, making the exact
-file handoff visible. `processing_date` validates the payload date; the loader
+`output_json_file`. The DAG passes each source's archive reference to its
+availability check and loader. `processing_date` validates the payload date; the loader
 opens the supplied path directly and requires an empty `_SUCCESS` in its parent.
 Only paths are published, never payloads. Java does not write an Airflow XCom
 return file, and no XCom sidecar is used.
@@ -151,9 +148,8 @@ that supplied each row. Envelope fields remain in the archive. Replaying the
 same archive leaves its rows unchanged. Loading a corrected archive replaces
 the payload and archive path for each matching key in one transaction.
 
-The V2 tasks use the existing schema-manager and loader connections. V1 and
-Sleep keep their existing archive paths and staging tables, including Sleep's
-same-run V1 fallback. Relational normalization belongs to a downstream layer.
+The V2 and Sleep tasks use the existing schema-manager and loader connections.
+Relational normalization belongs to a downstream layer.
 
 ## Development and verification
 

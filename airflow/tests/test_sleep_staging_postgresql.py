@@ -15,13 +15,17 @@ from psycopg2 import sql
 
 if USE_PSYCOPG3:
     from psycopg.errors import (
+        DatatypeMismatch,
         InsufficientPrivilege,
+        NotNullViolation,
         RaiseException,
         UntranslatableCharacter,
     )
 else:
     from psycopg2.errors import (
+        DatatypeMismatch,
         InsufficientPrivilege,
+        NotNullViolation,
         RaiseException,
         UntranslatableCharacter,
     )
@@ -71,12 +75,9 @@ def sleep_staging(postgres, dag):
         task.render_template_fields(context, jinja_env=dag.get_template_env())
         task.execute(context)
 
-    def load(archive, processing_date="2026-11-09", summary_archive=None):
+    def load(archive, processing_date="2026-11-09"):
         task = deepcopy(dag.get_task("load_sleep_staging"))
-        archives = {
-            "ingest_sleep": str(archive),
-            "ingest_daily_summary": str(summary_archive) if summary_archive is not None else None,
-        }
+        archives = {"ingest_sleep": str(archive)}
         context = {
             "ti": SimpleNamespace(
                 xcom_pull=lambda *, task_ids, **_: archives[task_ids], try_number=99,
@@ -172,58 +173,26 @@ def test_sleep_load_replays_and_replaces_the_full_payload(sleep_staging, tmp_pat
     corrected.pop("unknownGarminField")
     correction = write_sleep_archive(tmp_path, corrected, attempt=2)
     corrected_bytes = correction.read_bytes()
-    other_profile = {**sleep_payload, "userProfilePK": 13}
     other_date = {**sleep_payload, "calendarDate": "2026-11-10"}
-    load(write_sleep_archive(tmp_path, other_profile, attempt=3))
     load(write_sleep_archive(tmp_path, other_date), processing_date="2026-11-10")
     load(correction)
+    load(write_sleep_archive(tmp_path, {**sleep_payload, "userProfilePK": 13}, attempt=3))
     assert sleep_rows(admin) == [
         (12, "2026-11-09", corrected),
         (12, "2026-11-10", other_date),
-        (13, "2026-11-09", other_profile),
+        (13, "2026-11-09", {**sleep_payload, "userProfilePK": 13}),
     ]
     assert archive.read_bytes() == original_bytes
     assert correction.read_bytes() == corrected_bytes
 
 
-def test_no_data_is_staged_and_corrected_on_the_same_key(sleep_staging, tmp_path, sleep_payload):
-    admin, ensure, load = sleep_staging
-    ensure()
-    summary = tmp_path / "daily-summary/2026-11-09/1/2026-11-09.json"
-    summary.parent.mkdir(parents=True)
-    summary.write_text('{"userProfileId":12,"calendarDate":"2026-11-09"}', encoding="utf-8")
-    (summary.parent / "_SUCCESS").touch()
-
-    archive = write_sleep_archive(tmp_path, sleep_payload)
-    no_data = {
-        "id": None,
-        "userProfilePK": None,
-        "calendarDate": None,
-        "sleepTimeSeconds": None,
-        "napTimeSeconds": None,
-        "sleepWindowConfirmed": None,
-        "deviceRemCapable": False,
-        "retro": False,
-    }
-    archive.write_text(json.dumps(no_data), encoding="utf-8")
-    original = archive.read_bytes()
-
-    load(archive, summary_archive=summary)
-    assert sleep_rows(admin) == [(12, "2026-11-09", no_data)]
-    load(archive, summary_archive=summary)
-    assert sleep_rows(admin) == [(12, "2026-11-09", no_data)]
-
-    load(write_sleep_archive(tmp_path, sleep_payload, attempt=2), summary_archive=summary)
-    assert sleep_rows(admin) == [(12, "2026-11-09", sleep_payload)]
-    assert archive.read_bytes() == original
-
-
-@pytest.mark.parametrize("invalid, error", [
-    ({"userProfilePK": False, "calendarDate": None}, "userProfilePK"),
-    ({"calendarDate": "2026-11-08"}, "does not match resolved processing date"),
+@pytest.mark.parametrize("invalid, error, message", [
+    ({"userProfilePK": False, "calendarDate": None}, DatatypeMismatch, "user_profile_id"),
+    ({"userProfilePK": None}, NotNullViolation, "user_profile_id"),
+    ({"calendarDate": "2026-11-08"}, AirflowException, "does not match resolved processing date"),
 ])
 def test_invalid_sleep_response_cannot_change_staging(
-    sleep_staging, tmp_path, sleep_payload, invalid, error
+    sleep_staging, tmp_path, sleep_payload, invalid, error, message
 ):
     admin, ensure, load = sleep_staging
     ensure()
@@ -231,7 +200,7 @@ def test_invalid_sleep_response_cannot_change_staging(
     archive = write_sleep_archive(tmp_path, sleep_payload, attempt=2)
     archive.write_text(json.dumps({**sleep_payload, **invalid}), encoding="utf-8")
     original_bytes = archive.read_bytes()
-    with pytest.raises(AirflowException, match=error):
+    with pytest.raises(error, match=message):
         load(archive)
     assert sleep_rows(admin) == [(12, "2026-11-09", sleep_payload)]
     assert archive.read_bytes() == original_bytes
