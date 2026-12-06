@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 /** Recorded Garmin sleep measurements stored in staging. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record GarminSleepPayload(
+    Long id, String calendarDate, Boolean sleepFromDevice,
     Long sleepTimeSeconds, SleepScores sleepScores, Long deepSleepSeconds,
     Long lightSleepSeconds, Long remSleepSeconds, Long awakeSleepSeconds,
     Long unmeasurableSleepSeconds, Long sleepStartTimestampGMT, Long sleepEndTimestampGMT,

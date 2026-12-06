@@ -7,33 +7,24 @@ parameterized SQL and evidence-checked explanation.
 
 ## Sleep Java API
 
-`GarminSleepTools` reads `staging.stg_garmin_sleep` for the configured Garmin
-profile through Spring Boot's configured `JdbcClient`. Pass a `LocalDate` for
-daily detail, or two inclusive `LocalDate` bounds for summaries, scores,
-stages, schedules, sleep stress, respiration, or nap totals. The API uses the
-existing query-day limit and JDBC timeout. The tool annotations describe these
-methods for future Spring AI registration.
+`GarminSleepTools.get_sleep_data(startDate, endDate)` retrieves the recorded Garmin sleep
+payloads for the configured profile. Both dates are inclusive and subject to the existing
+query-day limit. The tool is read-only and uses the server-selected profile.
 
-Time series include every requested staging calendar date. A day marked
-`recorded: false` has no staging row. A recorded day can still have missing
-measurements. Missing and JSON null measurements are omitted from daily JSON
-and count as unavailable. Recorded zero stays a measurement.
+`GarminSleepService` validates dates and delegates to `GarminSleepRepository`.
+The repository uses Spring `JdbcClient` and standard Jackson deserialization of
+`staging.stg_garmin_sleep.payload` into `GarminSleepPayload`.
 
-Summaries report expected, recorded, and missing days. Sleep duration in seconds
-and overall sleep score in points each have an `availableDays` count and
-separate averages, minima, and maxima. Zero contributes to those statistics.
-When a metric has no available readings, its statistics are null.
+The result contains one `GarminSleepRecord(calendarDate, payload)` per database row,
+ordered by staging calendar date. Dates without a row are absent from the result.
+Missing and JSON-null measurements are represented as null; recorded zero is preserved.
+No sleep statistics, interpretation or estimations are performed by this tool.
+Garmin timestamp fields retain their original epoch-millisecond values; GMT and
+Garmin-local wall-clock encodings are distinct and described in the tool metadata.
 
-The repository reads the staged JSONB as text and binds the payload with
-Jackson. An unreadable payload raises `MalformedSleepDataException` with its
-staging date. Invalid date inputs raise `InvalidAnalyticsRequest`. Database
-errors and query timeouts retain their Spring exception types.
-
-Garmin attributes sleep to its calendar date. The staging loader uses the
-processing date when Garmin supplies a JSON null date. Schedules expose UTC
-instants and Garmin-local wall-clock times separately, both decoded from epoch
-milliseconds. The staged contract provides `napTimeSeconds` as a daily total.
-Individual nap counts and start or end times are unavailable.
+An unreadable payload raises `MalformedSleepDataException` with its staging date.
+Invalid date inputs raise `InvalidAnalyticsRequest`; database failures propagate.
+Sleep summary and cross-metric analytics are separate future features.
 
 To invoke the Java API with the existing chat reader, grant it SELECT on the
 sleep staging table after Airflow creates the table:

@@ -2,9 +2,9 @@ package com.garmin.analytics.chat.repository;
 
 import com.garmin.analytics.chat.analytics.exception.MalformedSleepDataException;
 import com.garmin.analytics.chat.model.sleep.GarminSleepPayload;
+import com.garmin.analytics.chat.model.sleep.GarminSleepRecord;
 import java.time.LocalDate;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,12 +14,12 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.ObjectReader;
 
 @Repository
-public class SleepAnalyticsRepository {
+public class GarminSleepRepository {
 
   private final JdbcClient jdbc;
   private final ObjectReader payloadReader;
 
-  public SleepAnalyticsRepository(JdbcClient jdbc, ObjectMapper mapper) {
+  public GarminSleepRepository(JdbcClient jdbc, ObjectMapper mapper) {
     this.jdbc = jdbc;
     this.payloadReader = mapper.readerFor(GarminSleepPayload.class)
         .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -27,9 +27,9 @@ public class SleepAnalyticsRepository {
   }
 
   @Transactional(readOnly = true)
-  public Map<LocalDate, GarminSleepPayload> findByPeriod(long profileId, LocalDate startDate,
+  public List<GarminSleepRecord> findByPeriod(long profileId, LocalDate startDate,
       LocalDate endDate) {
-    var rows = jdbc.sql("""
+    return jdbc.sql("""
             SELECT sleep.calendar_date, sleep.payload::text AS payload
             FROM staging.stg_garmin_sleep AS sleep
             WHERE sleep.user_profile_id = :profileId
@@ -40,13 +40,9 @@ public class SleepAnalyticsRepository {
         .param("startDate", startDate)
         .param("endDate", endDate)
         .query(SleepRow.class)
-        .list();
-
-    var days = new LinkedHashMap<LocalDate, GarminSleepPayload>();
-    for (var row : rows) {
-      days.put(row.calendarDate(), readPayload(row));
-    }
-    return days;
+        .list().stream()
+        .map(row -> new GarminSleepRecord(row.calendarDate(), readPayload(row)))
+        .toList();
   }
 
   private GarminSleepPayload readPayload(SleepRow row) {
