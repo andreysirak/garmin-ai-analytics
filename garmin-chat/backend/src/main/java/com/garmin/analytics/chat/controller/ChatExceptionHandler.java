@@ -1,6 +1,5 @@
 package com.garmin.analytics.chat.controller;
 
-import com.garmin.analytics.chat.ai.model.exception.ChatModelUnavailableException;
 import org.springframework.ai.retry.NonTransientAiException;
 import org.springframework.ai.retry.TransientAiException;
 import org.springframework.dao.DataAccessException;
@@ -20,13 +19,6 @@ public class ChatExceptionHandler {
   public ProblemDetail invalidRequest(Exception failure) {
     return ProblemDetail.forStatusAndDetail(
         HttpStatus.BAD_REQUEST, "Provide a nonblank message in a JSON object.");
-  }
-
-  @ExceptionHandler(ChatModelUnavailableException.class)
-  public ResponseEntity<ProblemDetail> chatUnavailable(ChatModelUnavailableException failure) {
-    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "10")
-        .body(ProblemDetail.forStatusAndDetail(
-            HttpStatus.SERVICE_UNAVAILABLE, failure.getMessage()));
   }
 
   @ExceptionHandler({RestClientException.class, TransientAiException.class,
