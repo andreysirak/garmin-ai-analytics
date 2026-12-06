@@ -7,6 +7,7 @@ from unittest.mock import ANY, MagicMock, call
 import pytest
 from garmin_airflow_operators import (
     GarminDailySummaryLoadOperator,
+    GarminDailySummaryV2LoadOperator,
     GarminSleepLoadOperator,
 )
 from garmin_data_ingestion.operator import OUTPUT_JSON_FILE_XCOM_KEY
@@ -14,6 +15,7 @@ from garmin_data_ingestion.operator import OUTPUT_JSON_FILE_XCOM_KEY
 
 @pytest.mark.parametrize("source, operator", [
     ("daily_summary", GarminDailySummaryLoadOperator),
+    ("daily_summary_v2", GarminDailySummaryV2LoadOperator),
     ("sleep", GarminSleepLoadOperator),
 ])
 def test_loader_configuration_and_dependencies(dag, source, operator):
@@ -37,7 +39,7 @@ def test_loader_configuration_and_dependencies(dag, source, operator):
     assert not hasattr(task, "json_filename")
 
 
-@pytest.mark.parametrize("source", ["daily_summary", "sleep"])
+@pytest.mark.parametrize("source", ["daily_summary", "daily_summary_v2", "sleep"])
 @pytest.mark.parametrize("conf, logical_date, param_date, expected", [
     ({}, None, None, "2026-11-09"),
     ({}, datetime(2026, 11, 7), None, "2026-11-07"),

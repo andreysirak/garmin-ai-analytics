@@ -290,6 +290,29 @@ class GarminDataIngestionAppIT {
   }
 
   @Test
+  void requestsOneDailySummaryV2DateAndArchivesTheFullEnvelope() throws Exception {
+    String rawJson = """
+        {"data": [{"uuid": "123e4567-e89b-12d3-a456-426655440000",
+                   "userProfilePk": 6201083, "calendarDate": "2026-11-07",
+                   "movement": {"steps": {"value": 7491}}, "stress": null}],
+         "unknownEnvelopeField": 1.00}
+        """;
+    when(response.body()).thenReturn(rawJson);
+
+    application().run(arguments(directory, "/usersummary-service/v2/dailysummaries",
+        "startDate=" + DATE, "endDate=" + DATE));
+
+    ArgumentCaptor<HttpRequest> sentRequest = ArgumentCaptor.forClass(HttpRequest.class);
+    verify(httpClient).send(sentRequest.capture(), any());
+    assertEquals("GET", sentRequest.getValue().method());
+    assertEquals(URI.create("https://personal.connectapi.garmin.com"
+        + "/usersummary-service/v2/dailysummaries?startDate=" + DATE + "&endDate=" + DATE),
+        sentRequest.getValue().uri());
+    assertArrayEquals(rawJson.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(archive()));
+    assertEquals(0, Files.size(directory.resolve("_SUCCESS")));
+  }
+
+  @Test
   void archiveDateIsNotAutomaticallySentAsAQueryParameter() throws Exception {
     when(response.body()).thenReturn("{}");
 

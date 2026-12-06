@@ -40,11 +40,11 @@ Airflow rejects deletion while task instances are marked running; this target
 does not change their states. The Python DAG file remains and will be discovered
 again. Connections, Variables, raw archives, and analytics data are preserved.
 
-`garmin_daily_pipeline` is the workflow for the full ingestion-to-analytics flow;
-currently its implemented stages authenticate and archive daily summary and sleep
-data, create or verify each JSONB staging table, and load the successful archives.
-The loader uses `garmin_analytics_loader` to upsert the complete response per
-user/date, replacing the payload on reruns while preserving raw archive files.
+`garmin_daily_pipeline` authenticates and archives Daily Summary V1, Daily Summary
+V2, and Sleep data, creates or verifies each JSONB staging table, and loads the
+successful archives. The V1 and Sleep loaders use `garmin_analytics_loader`
+to upsert the complete response per user/date, replacing the payload on reruns
+while preserving raw archive files.
 Sleep staging also waits for the same run's Daily Summary ingestion. When Garmin
 returns a null Sleep `userProfilePK`, the loader validates the date and profile
 ID from that run's completed Daily Summary archive. A null Sleep `calendarDate`
@@ -69,7 +69,7 @@ output_dir=f"{MOUNT_PATH}/sleep/{ATTEMPT_PATH}",
 mount_path=MOUNT_PATH,
 ```
 
-The template renders this layout (`sleep` uses its own sibling directory):
+The template renders this layout (`daily-summary-v2` and `sleep` use sibling directories):
 
 ```text
 data/raw/garmin/
@@ -90,12 +90,13 @@ endpoint, date, and try number select the same directory across DAG runs; Java
 rejects a nonempty attempt directory and preserves earlier files. Another download
 of the same date needs a different try number.
 
-| Task | Endpoint | Explicit query parameter |
+| Task | Endpoint | Explicit query parameters |
 | --- | --- | --- |
 | `ingest_daily_summary` | `/usersummary-service/usersummary/daily` | `calendarDate=<requested-date>` |
+| `ingest_daily_summary_v2` | `/usersummary-service/v2/dailysummaries` | `startDate=<requested-date>`, `endDate=<requested-date>` |
 | `ingest_sleep` | `/sleep-service/sleep/dailySleep` | `date=<requested-date>` |
 
-Both run `java -jar /app/garmin-data-ingestion.jar`. The requested date comes from
+All three run `java -jar /app/garmin-data-ingestion.jar`. The requested date comes from
 run configuration, then `params.date`, then the logical date (or run start date
 when no logical date is available). Each task has its own Airflow retries.
 
@@ -126,6 +127,33 @@ containing that marker. Each retry must use a distinct directory, preserving ear
 attempts. Response schema and business validation belong downstream.
 
 **Privacy:** Keep API keys, bearer tokens, and personal Garmin data out of Git, images, logs, and public issues. The archive directory is Git-ignored.
+
+## Daily Summary V2 staging
+
+The V2 endpoint returns an object with a `data` array. The full envelope is
+archived at `/data/raw/garmin/daily-summary-v2/{date}/{attempt}/{date}.json`.
+The loader opens the completed archive via the ingestion task's
+`output_json_file` XCom. It validates the entire array before writing.
+
+Each item must be an object with a positive bigint `userProfilePk`, a
+hyphenated `uuid`, and an ISO `calendarDate` matching the processing date.
+The profile ID comes from the record. Multiple distinct profiles for the
+requested date are supported. A duplicate profile/date key or invalid item
+fails the whole load. An empty array succeeds with zero writes and leaves any
+previously staged rows in place.
+
+`staging.stg_garmin_daily_summary_v2` uses `(user_profile_id, calendar_date)`
+as its primary key and stores each complete record object in `payload` JSONB.
+PostgreSQL extracts the object from the original response text, preserving
+nested values, nulls, zeros, numeric precision, and unknown fields. The V2
+table identifies the source version, and `source_archive` tracks the raw file
+that supplied each row. Envelope fields remain in the archive. Replaying the
+same archive leaves its rows unchanged. Loading a corrected archive replaces
+the payload and archive path for each matching key in one transaction.
+
+The V2 tasks use the existing schema-manager and loader connections. V1 and
+Sleep keep their existing archive paths and staging tables, including Sleep's
+same-run V1 fallback. Relational normalization belongs to a downstream layer.
 
 ## Development and verification
 

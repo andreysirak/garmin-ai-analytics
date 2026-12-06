@@ -43,27 +43,32 @@ def render_and_run(
     }
     task.render_template_fields(context, jinja_env=dag.get_template_env())
     task.execute(context)
-    return next(
-        call.kwargs["value"] for call in context["ti"].xcom_push.call_args_list
-        if call.kwargs["key"] == OUTPUT_DIR_XCOM_KEY
+    context["ti"].xcom_push.assert_any_call(
+        key=OUTPUT_JSON_FILE_XCOM_KEY, value=f"{task.output_dir}/{task.date}.json",
     )
+    context["ti"].xcom_push.assert_any_call(key=OUTPUT_DIR_XCOM_KEY, value=task.output_dir)
+    return task.output_dir
 
 
 def test_authentication_gates_independent_tasks_and_retries(dag):
     auth = dag.get_task("ensure_garmin_token")
     summary = dag.get_task("ingest_daily_summary")
+    summary_v2 = dag.get_task("ingest_daily_summary_v2")
     sleep = dag.get_task("ingest_sleep")
     assert set(dag.task_ids) == {
         "ensure_garmin_token",
         "ingest_daily_summary",
+        "ingest_daily_summary_v2",
         "ingest_sleep",
         "ensure_daily_summary_staging",
         "load_daily_summary_staging",
+        "ensure_daily_summary_v2_staging",
+        "load_daily_summary_v2_staging",
         "ensure_sleep_staging",
         "load_sleep_staging",
     }
     assert isinstance(auth, GarminAuthOperator)
-    assert all(isinstance(task, GarminIngestionOperator) for task in (summary, sleep))
+    assert all(isinstance(task, GarminIngestionOperator) for task in (summary, summary_v2, sleep))
     assert auth.namespace == "garmin-auth"
     assert auth.service_account_name == "garmin-auth"
     auth_api_key = next(env for env in auth.env_vars if env.name == "GARMIN_API_KEY")
@@ -72,11 +77,11 @@ def test_authentication_gates_independent_tasks_and_retries(dag):
         env for env in auth.env_vars if env.name == "GARMIN_TOKEN_SECRET_NAMESPACE"
     )
     assert auth_token_namespace.value == "airflow-jobs"
-    assert (
-        summary.upstream_task_ids == sleep.upstream_task_ids == {"ensure_garmin_token"}
-    )
-    assert auth.downstream_task_ids == {"ingest_daily_summary", "ingest_sleep"}
+    for ingestion in (summary, summary_v2, sleep):
+        assert ingestion.upstream_task_ids == {"ensure_garmin_token"}
+    assert auth.downstream_task_ids == {summary.task_id, summary_v2.task_id, sleep.task_id}
     assert summary.downstream_task_ids == {"load_daily_summary_staging", "load_sleep_staging"}
+    assert summary_v2.downstream_task_ids == {"load_daily_summary_v2_staging"}
     assert sleep.downstream_task_ids == {"load_sleep_staging"}
     for task in dag.tasks:
         assert task.retries == 2
@@ -84,7 +89,7 @@ def test_authentication_gates_independent_tasks_and_retries(dag):
         assert task.trigger_rule == "all_success"
 
 
-@pytest.mark.parametrize("source", ["daily_summary", "sleep"])
+@pytest.mark.parametrize("source", ["daily_summary", "daily_summary_v2", "sleep"])
 def test_staging_setup_is_an_independent_transactional_sql_task(dag, source):
     task = dag.get_task(f"ensure_{source}_staging")
     assert isinstance(task, SQLExecuteQueryOperator)
@@ -100,18 +105,24 @@ def test_staging_setup_is_an_independent_transactional_sql_task(dag, source):
 
 
 @pytest.mark.parametrize(
-    "task_id,endpoint,date_param,image",
+    "archive_source,endpoint,date_params,image",
     [
         (
-            "ingest_daily_summary",
+            "daily-summary",
             "/usersummary-service/usersummary/daily",
-            "calendarDate",
+            ("calendarDate",),
             "garmin-daily-summary:local",
         ),
         (
-            "ingest_sleep",
+            "daily-summary-v2",
+            "/usersummary-service/v2/dailysummaries",
+            ("startDate", "endDate"),
+            "garmin-daily-summary:local",
+        ),
+        (
+            "sleep",
             "/sleep-service/sleep/dailySleep",
-            "date",
+            ("date",),
             "garmin-sleep:local",
         ),
     ],
@@ -129,9 +140,9 @@ def test_staging_setup_is_an_independent_transactional_sql_task(dag, source):
     ],
 )
 def test_each_task_renders_explicit_request_and_archive_date(
-    dag, task_id, endpoint, date_param, image, conf, logical_date, param_date, expected
+    dag, archive_source, endpoint, date_params, image, conf, logical_date, param_date, expected
 ):
-    task = dag.get_task(task_id)
+    task = dag.get_task("ingest_" + archive_source.replace("-", "_"))
     with patch.object(KubernetesPodOperator, "execute_sync"):
         output_dir = render_and_run(
             task, dag, conf=conf, logical_date=logical_date, param_date=param_date
@@ -145,13 +156,11 @@ def test_each_task_renders_explicit_request_and_archive_date(
         expected,
         "--output-dir",
         output_dir,
-        "--query-param",
-        f"{date_param}={expected}",
+        *[arg for param in date_params for arg in ("--query-param", f"{param}={expected}")],
     ]
     assert isinstance(output_dir, str)
     assert task.output_dir == output_dir
-    data_type = "daily-summary" if task_id == "ingest_daily_summary" else "sleep"
-    assert output_dir == f"/data/raw/garmin/{data_type}/{expected}/1"
+    assert output_dir == f"/data/raw/garmin/{archive_source}/{expected}/1"
 
 
 def test_paths_use_only_endpoint_date_and_try_number(dag):
@@ -194,8 +203,9 @@ def unmarked_attempt_bytes(request):
     return request.param
 
 
+@pytest.mark.parametrize("task_id", ["ingest_daily_summary", "ingest_daily_summary_v2"])
 def test_failed_and_successful_archives_survive_a_retry(
-    dag, tmp_path, unmarked_attempt_bytes
+    dag, tmp_path, unmarked_attempt_bytes, task_id
 ):
     attempts = []
     completed_bytes = b'{ "synthetic": true, "unknown": null, "number": 1.00 }\n'
@@ -211,7 +221,7 @@ def test_failed_and_successful_archives_survive_a_retry(
         (directory / "_SUCCESS").touch()
 
     with patch.object(KubernetesPodOperator, "execute_sync", synthetic_pod):
-        source_task = dag.get_task("ingest_daily_summary")
+        source_task = dag.get_task(task_id)
         source_task.mount_path = str(tmp_path)
         for mount in source_task.volume_mounts:
             if mount.name == "garmin-raw-data":

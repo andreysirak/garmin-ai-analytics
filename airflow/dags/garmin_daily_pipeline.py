@@ -1,4 +1,4 @@
-"""Daily Garmin ingestion and full-response daily-summary and sleep staging."""
+"""Daily Garmin ingestion and JSONB staging for Daily Summary V1, V2, and Sleep."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
 from airflow.sdk import DAG, Param
 from garmin_airflow_operators import (
     GarminDailySummaryLoadOperator,
+    GarminDailySummaryV2LoadOperator,
     GarminSleepLoadOperator,
 )
 from garmin_auth.operator import GarminAuthOperator
@@ -46,6 +47,14 @@ with DAG(
         split_statements=False,
         do_xcom_push=False,
     )
+    ensure_daily_summary_v2_staging = SQLExecuteQueryOperator(
+        task_id="ensure_daily_summary_v2_staging",
+        conn_id="garmin_analytics_schema",
+        sql="sql/ensure_daily_summary_v2_staging.sql",
+        autocommit=False,
+        split_statements=False,
+        do_xcom_push=False,
+    )
     ensure_sleep_staging = SQLExecuteQueryOperator(
         task_id="ensure_sleep_staging",
         conn_id="garmin_analytics_schema",
@@ -66,6 +75,15 @@ with DAG(
         query_params={"calendarDate": PROCESSING_DATE},
         image="garmin-daily-summary:local",
     )
+    ingest_daily_summary_v2 = GarminIngestionOperator(
+        task_id="ingest_daily_summary_v2",
+        endpoint="/usersummary-service/v2/dailysummaries",
+        output_dir=f"{MOUNT_PATH}/daily-summary-v2/{ATTEMPT_PATH}",
+        mount_path=MOUNT_PATH,
+        date=PROCESSING_DATE,
+        query_params={"startDate": PROCESSING_DATE, "endDate": PROCESSING_DATE},
+        image="garmin-daily-summary:local",
+    )
     ingest_sleep = GarminIngestionOperator(
         task_id="ingest_sleep",
         endpoint="/sleep-service/sleep/dailySleep",
@@ -81,6 +99,12 @@ with DAG(
         processing_date=PROCESSING_DATE,
         postgres_conn_id="garmin_analytics_loader",
     )
+    load_daily_summary_v2_staging = GarminDailySummaryV2LoadOperator(
+        task_id="load_daily_summary_v2_staging",
+        json_file=ingest_daily_summary_v2.output_json_file,
+        processing_date=PROCESSING_DATE,
+        postgres_conn_id="garmin_analytics_loader",
+    )
     load_sleep_staging = GarminSleepLoadOperator(
         task_id="load_sleep_staging",
         json_file=ingest_sleep.output_json_file,
@@ -88,6 +112,13 @@ with DAG(
         processing_date=PROCESSING_DATE,
         postgres_conn_id="garmin_analytics_loader",
     )
-    ensure_garmin_token >> [ingest_daily_summary, ingest_sleep]
+
+    ensure_garmin_token >> [
+        ingest_daily_summary,
+        ingest_daily_summary_v2,
+        ingest_sleep,
+    ]
+
     [ensure_daily_summary_staging, ingest_daily_summary] >> load_daily_summary_staging
-    [ensure_sleep_staging, ingest_sleep, ingest_daily_summary] >> load_sleep_staging
+    [ensure_daily_summary_v2_staging, ingest_daily_summary_v2] >> load_daily_summary_v2_staging
+    [ensure_sleep_staging, ingest_sleep] >> load_sleep_staging
