@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.analytics.garmin;
+package com.garmin.analytics.chat.tools.sleep;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -6,7 +6,7 @@ import static org.mockito.Mockito.when;
 
 import com.garmin.analytics.chat.model.sleep.GarminSleepPayload;
 import com.garmin.analytics.chat.model.sleep.GarminSleepRecord;
-import com.garmin.analytics.chat.repository.GarminSleepRepository;
+import com.garmin.analytics.chat.service.sleep.GarminSleepService;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.time.LocalDate;
 import java.util.Arrays;
@@ -18,9 +18,8 @@ import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 
 class GarminSleepToolsTest {
   private static final LocalDate DATE = LocalDate.of(2026, 11, 9);
-  private final GarminSleepRepository repository = mock(GarminSleepRepository.class);
-  private final GarminSleepTools tools = new GarminSleepTools(new GarminSleepService(
-      repository, ChatTestSupport.PROPERTIES, ChatTestSupport.CLOCK));
+  private final GarminSleepService service = mock(GarminSleepService.class);
+  private final GarminSleepTools tools = new GarminSleepTools(service);
 
   @Test
   void exposesOneDateRangeTool() {
@@ -42,7 +41,7 @@ class GarminSleepToolsTest {
         {"sleepTimeSeconds":null,"awakeSleepSeconds":0,"napTimeSeconds":1200}
         """, GarminSleepPayload.class);
     var records = List.of(new GarminSleepRecord(DATE, payload));
-    when(repository.findByPeriod(ChatTestSupport.PROPERTIES.profileId(), DATE, DATE))
+    when(service.getSleepData(DATE, DATE))
         .thenReturn(records);
     var result = ChatTestSupport.JSON.readTree(
         new DefaultToolCallResultConverter().convert(tools.getSleepData(DATE, DATE), List.class));

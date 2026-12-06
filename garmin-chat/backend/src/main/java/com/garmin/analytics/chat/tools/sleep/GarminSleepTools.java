@@ -1,6 +1,7 @@
-package com.garmin.analytics.chat.analytics.garmin;
+package com.garmin.analytics.chat.tools.sleep;
 
 import com.garmin.analytics.chat.model.sleep.GarminSleepRecord;
+import com.garmin.analytics.chat.service.sleep.GarminSleepService;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.ai.tool.annotation.Tool;

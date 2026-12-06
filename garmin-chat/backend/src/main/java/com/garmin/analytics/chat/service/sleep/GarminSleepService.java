@@ -1,10 +1,10 @@
-package com.garmin.analytics.chat.analytics.garmin;
+package com.garmin.analytics.chat.service.sleep;
 
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.model.DateRange;
 import com.garmin.analytics.chat.model.sleep.GarminSleepRecord;
-import com.garmin.analytics.chat.repository.GarminSleepRepository;
+import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;

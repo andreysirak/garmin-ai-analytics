@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.repository;
+package com.garmin.analytics.chat.repository.sleep;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

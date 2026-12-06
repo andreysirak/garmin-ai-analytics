@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.repository;
+package com.garmin.analytics.chat.repository.sleep;
 
 import com.garmin.analytics.chat.analytics.exception.MalformedSleepDataException;
 import com.garmin.analytics.chat.model.sleep.GarminSleepPayload;

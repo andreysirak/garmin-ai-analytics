@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.analytics.garmin;
+package com.garmin.analytics.chat.model.sleep;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.analytics.garmin;
+package com.garmin.analytics.chat.service.sleep;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -9,7 +9,7 @@ import static org.mockito.Mockito.when;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.model.sleep.GarminSleepPayload;
 import com.garmin.analytics.chat.model.sleep.GarminSleepRecord;
-import com.garmin.analytics.chat.repository.GarminSleepRepository;
+import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.time.Clock;
 import java.time.Instant;
