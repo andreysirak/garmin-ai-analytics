@@ -52,23 +52,21 @@ def render_and_run(
 
 def test_authentication_gates_independent_tasks_and_retries(dag):
     auth = dag.get_task("ensure_garmin_token")
-    summary = dag.get_task("ingest_daily_summary")
     summary_v2 = dag.get_task("ingest_daily_summary_v2")
     sleep = dag.get_task("ingest_sleep")
     assert set(dag.task_ids) == {
         "ensure_garmin_token",
-        "ingest_daily_summary",
         "ingest_daily_summary_v2",
         "ingest_sleep",
-        "ensure_daily_summary_staging",
-        "load_daily_summary_staging",
         "ensure_daily_summary_v2_staging",
         "load_daily_summary_v2_staging",
+        "check_daily_summary_v2_data",
         "ensure_sleep_staging",
         "load_sleep_staging",
+        "check_sleep_data",
     }
     assert isinstance(auth, GarminAuthOperator)
-    assert all(isinstance(task, GarminIngestionOperator) for task in (summary, summary_v2, sleep))
+    assert all(isinstance(task, GarminIngestionOperator) for task in (summary_v2, sleep))
     assert auth.namespace == "garmin-auth"
     assert auth.service_account_name == "garmin-auth"
     auth_api_key = next(env for env in auth.env_vars if env.name == "GARMIN_API_KEY")
@@ -77,19 +75,22 @@ def test_authentication_gates_independent_tasks_and_retries(dag):
         env for env in auth.env_vars if env.name == "GARMIN_TOKEN_SECRET_NAMESPACE"
     )
     assert auth_token_namespace.value == "airflow-jobs"
-    for ingestion in (summary, summary_v2, sleep):
+    for ingestion in (summary_v2, sleep):
         assert ingestion.upstream_task_ids == {"ensure_garmin_token"}
-    assert auth.downstream_task_ids == {summary.task_id, summary_v2.task_id, sleep.task_id}
-    assert summary.downstream_task_ids == {"load_daily_summary_staging", "load_sleep_staging"}
-    assert summary_v2.downstream_task_ids == {"load_daily_summary_v2_staging"}
-    assert sleep.downstream_task_ids == {"load_sleep_staging"}
+    assert auth.downstream_task_ids == {summary_v2.task_id, sleep.task_id}
+    assert summary_v2.downstream_task_ids == {
+        "load_daily_summary_v2_staging", "check_daily_summary_v2_data",
+    }
+    assert sleep.downstream_task_ids == {"load_sleep_staging", "check_sleep_data"}
+    assert dag.default_args["retries"] == 2
     for task in dag.tasks:
-        assert task.retries == 2
+        if task.task_id not in {"check_daily_summary_v2_data", "check_sleep_data"}:
+            assert task.retries == 2
         assert task.retry_delay.total_seconds() == 60
         assert task.trigger_rule == "all_success"
 
 
-@pytest.mark.parametrize("source", ["daily_summary", "daily_summary_v2", "sleep"])
+@pytest.mark.parametrize("source", ["daily_summary_v2", "sleep"])
 def test_staging_setup_is_an_independent_transactional_sql_task(dag, source):
     task = dag.get_task(f"ensure_{source}_staging")
     assert isinstance(task, SQLExecuteQueryOperator)
@@ -107,12 +108,6 @@ def test_staging_setup_is_an_independent_transactional_sql_task(dag, source):
 @pytest.mark.parametrize(
     "archive_source,endpoint,date_params,image",
     [
-        (
-            "daily-summary",
-            "/usersummary-service/usersummary/daily",
-            ("calendarDate",),
-            "garmin-daily-summary:local",
-        ),
         (
             "daily-summary-v2",
             "/usersummary-service/v2/dailysummaries",
@@ -167,14 +162,14 @@ def test_paths_use_only_endpoint_date_and_try_number(dag):
     paths = []
     with patch.object(KubernetesPodOperator, "execute_sync"):
         for task_id, run_id, try_number, dag_id in [
-            ("ingest_daily_summary", "manual__one", 1, dag.dag_id),
+            ("ingest_daily_summary_v2", "manual__one", 1, dag.dag_id),
             ("ingest_sleep", "manual__one", 1, dag.dag_id),
-            ("ingest_daily_summary", "manual__two", 1, dag.dag_id),
-            ("ingest_daily_summary", "backfill__one", 1, dag.dag_id),
-            ("ingest_daily_summary", "manual__one", 4, dag.dag_id),
-            ("ingest_daily_summary", "manual__one", 1, dag.dag_id),
-            ("ingest_daily_summary", "manual__one", 1, "another_dag"),
-            ("ingest_daily_summary", "manual__/../../" + "x" * 300, 1, dag.dag_id),
+            ("ingest_daily_summary_v2", "manual__two", 1, dag.dag_id),
+            ("ingest_daily_summary_v2", "backfill__one", 1, dag.dag_id),
+            ("ingest_daily_summary_v2", "manual__one", 4, dag.dag_id),
+            ("ingest_daily_summary_v2", "manual__one", 1, dag.dag_id),
+            ("ingest_daily_summary_v2", "manual__one", 1, "another_dag"),
+            ("ingest_daily_summary_v2", "manual__/../../" + "x" * 300, 1, dag.dag_id),
         ]:
             execution_dag = deepcopy(dag)
             execution_dag.dag_id = dag_id
@@ -184,13 +179,13 @@ def test_paths_use_only_endpoint_date_and_try_number(dag):
                     task, execution_dag, run_id=run_id, try_number=try_number
                 )
             )
-    summary = "/data/raw/garmin/daily-summary/2026-11-07/1"
+    summary = "/data/raw/garmin/daily-summary-v2/2026-11-07/1"
     assert paths == [
         summary,
         "/data/raw/garmin/sleep/2026-11-07/1",
         summary,
         summary,
-        "/data/raw/garmin/daily-summary/2026-11-07/4",
+        "/data/raw/garmin/daily-summary-v2/2026-11-07/4",
         summary,
         summary,
         summary,
@@ -203,7 +198,7 @@ def unmarked_attempt_bytes(request):
     return request.param
 
 
-@pytest.mark.parametrize("task_id", ["ingest_daily_summary", "ingest_daily_summary_v2"])
+@pytest.mark.parametrize("task_id", ["ingest_sleep", "ingest_daily_summary_v2"])
 def test_failed_and_successful_archives_survive_a_retry(
     dag, tmp_path, unmarked_attempt_bytes, task_id
 ):

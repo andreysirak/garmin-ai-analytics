@@ -6,7 +6,6 @@ from unittest.mock import ANY, MagicMock, call
 
 import pytest
 from garmin_airflow_operators import (
-    GarminDailySummaryLoadOperator,
     GarminDailySummaryV2LoadOperator,
     GarminSleepLoadOperator,
 )
@@ -14,7 +13,6 @@ from garmin_data_ingestion.operator import OUTPUT_JSON_FILE_XCOM_KEY
 
 
 @pytest.mark.parametrize("source, operator", [
-    ("daily_summary", GarminDailySummaryLoadOperator),
     ("daily_summary_v2", GarminDailySummaryV2LoadOperator),
     ("sleep", GarminSleepLoadOperator),
 ])
@@ -26,11 +24,7 @@ def test_loader_configuration_and_dependencies(dag, source, operator):
     assert task.json_file.operator is ingestion
     assert task.json_file.key == OUTPUT_JSON_FILE_XCOM_KEY
     assert task.postgres_conn_id == "garmin_analytics_loader"
-    upstream = {f"ensure_{source}_staging", ingestion.task_id}
-    if source == "sleep":
-        summary = dag.get_task("ingest_daily_summary")
-        assert task.summary_json_file == summary.output_json_file
-        upstream.add(summary.task_id)
+    upstream = {f"ensure_{source}_staging", ingestion.task_id, f"check_{source}_data"}
     assert task.upstream_task_ids == upstream
     assert task.trigger_rule == "all_success"
     assert not task.downstream_task_ids
@@ -39,7 +33,7 @@ def test_loader_configuration_and_dependencies(dag, source, operator):
     assert not hasattr(task, "json_filename")
 
 
-@pytest.mark.parametrize("source", ["daily_summary", "daily_summary_v2", "sleep"])
+@pytest.mark.parametrize("source", ["daily_summary_v2", "sleep"])
 @pytest.mark.parametrize("conf, logical_date, param_date, expected", [
     ({}, None, None, "2026-11-09"),
     ({}, datetime(2026, 11, 7), None, "2026-11-07"),
@@ -65,9 +59,6 @@ def test_loader_and_ingestion_render_same_processing_date(
     archived_file = f"{ingestion.output_dir}/{ingestion.date}.json"
     archived_files = {ingestion.task_id: archived_file}
     expected_fields = ("json_file", "processing_date")
-    if source == "sleep":
-        archived_files["ingest_daily_summary"] = f"/data/raw/garmin/daily-summary/{expected}/2/{expected}.json"
-        expected_fields += ("summary_json_file",)
     context["ti"].xcom_pull.side_effect = lambda *, task_ids, **_: archived_files[task_ids]
     context["ti"].try_number = 99
     loader.render_template_fields(context, jinja_env=dag.get_template_env())
@@ -75,8 +66,6 @@ def test_loader_and_ingestion_render_same_processing_date(
     assert loader.json_file == archived_file
     assert loader.json_file.endswith(f"/{expected}/4/{expected}.json")
     assert loader.template_fields == expected_fields
-    if source == "sleep":
-        assert loader.summary_json_file == archived_files["ingest_daily_summary"]
     assert context["ti"].xcom_pull.call_args_list == [
         call(task_ids=task_id, key=OUTPUT_JSON_FILE_XCOM_KEY, default=ANY, map_indexes=None)
         for task_id in archived_files
@@ -84,9 +73,9 @@ def test_loader_and_ingestion_render_same_processing_date(
 
 
 def test_loader_has_only_file_date_and_connection_configuration(dag):
-    setup = dag.get_task("ensure_daily_summary_staging")
-    loader = dag.get_task("load_daily_summary_staging")
-    assert loader.sql_resource == "sql/daily_summary_upsert.sql"
+    setup = dag.get_task("ensure_daily_summary_v2_staging")
+    loader = dag.get_task("load_daily_summary_v2_staging")
+    assert loader.sql_resource == "sql/daily_summary_v2_upsert.sql"
     assert not hasattr(loader, "archive_root")
     assert not hasattr(loader, "schema")
     assert not hasattr(loader, "table")
@@ -99,10 +88,10 @@ def test_loader_has_only_file_date_and_connection_configuration(dag):
 def test_setup_hands_fixed_table_sql_to_mocked_hook(dag):
     from unittest.mock import patch
 
-    setup = dag.get_task("ensure_daily_summary_staging")
+    setup = dag.get_task("ensure_daily_summary_v2_staging")
     context = {"params": {"schema": "ignored", "table": "ignored"}}
     setup.render_template_fields(context, jinja_env=dag.get_template_env())
-    target = "staging.stg_garmin_daily_summary"
+    target = "staging.stg_garmin_daily_summary_v2"
     assert f"CREATE TABLE IF NOT EXISTS {target}" in setup.sql
     assert f"LOCK TABLE {target} IN ACCESS SHARE MODE" in setup.sql
     assert f"'{target}'::regclass" in setup.sql

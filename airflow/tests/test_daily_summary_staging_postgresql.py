@@ -2,16 +2,14 @@
 
 Set GARMIN_STAGING_TEST_DSN to its bootstrap-admin DSN. Never use a real database:
 these tests install application roles and create/drop synthetic staging tables.
-Only Airflow's supervisor connection/XCom lookups are replaced; SQL runs via the
-real DAG operators and PostgresHook using the restricted schema-manager/loader logins.
+SQL runs via the real V1 operators and PostgresHook using the restricted
+schema-manager/loader logins. V1 staging is temporarily disabled in the DAG.
 """
 
 import json
 import os
 import secrets
-from copy import deepcopy
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -32,8 +30,10 @@ TABLE = "staging.stg_garmin_daily_summary"
 
 @pytest.fixture
 def staging(postgres):
-    from airflow.dag_processing.dagbag import DagBag
-    from airflow.providers.common.sql.operators.sql import BaseHook
+    from airflow.providers.common.sql.operators.sql import (
+        BaseHook,
+        SQLExecuteQueryOperator,
+    )
     from airflow.sdk import Connection
 
     admin, password = postgres
@@ -47,10 +47,14 @@ def staging(postgres):
         login="garmin_schema_manager",
         password=password,
     )
-    dagbag = DagBag(dag_folder=str(ROOT / "airflow/dags"))
-    assert not dagbag.import_errors
-    task = dagbag.dags["garmin_daily_pipeline"].get_task("ensure_daily_summary_staging")
-    task.render_template_fields({"task": task}, jinja_env=task.dag.get_template_env())
+    task = SQLExecuteQueryOperator(
+        task_id="ensure_daily_summary_staging",
+        conn_id="garmin_analytics_schema",
+        sql=(ROOT / "airflow/dags/sql/ensure_daily_summary_staging.sql").read_text(encoding="utf-8"),
+        autocommit=False,
+        split_statements=False,
+        do_xcom_push=False,
+    )
 
     def execute():
         with patch.object(BaseHook, "get_connection", return_value=connection):
@@ -233,10 +237,11 @@ def test_view_cannot_masquerade_as_the_staging_table(staging):
 
 
 @pytest.fixture
-def loader(staging, dag):
+def loader(staging):
     """Real load operator -> Connection -> PostgresHook -> restricted login."""
     from airflow.providers.common.sql.operators.sql import BaseHook
     from airflow.sdk import Connection
+    from garmin_airflow_operators import GarminDailySummaryLoadOperator
     from psycopg2 import sql
 
     admin, ensure_staging = staging
@@ -253,20 +258,19 @@ def loader(staging, dag):
     )
 
     def execute(directory):
-        task = deepcopy(dag.get_task("load_daily_summary_staging"))
-        context = {
-            "ti": SimpleNamespace(xcom_pull=lambda **_: str(directory / "2026-11-09.json"), try_number=99),
-            "dag_run": SimpleNamespace(conf={"date": "2026-11-09"}),
-            "params": {"date": None},
-        }
-        task.render_template_fields(context, jinja_env=dag.get_template_env())
+        task = GarminDailySummaryLoadOperator(
+            task_id="load_daily_summary_staging",
+            json_file=str(directory / "2026-11-09.json"),
+            processing_date="2026-11-09",
+            postgres_conn_id="garmin_analytics_loader",
+        )
 
         def get_connection(conn_id):
             assert conn_id == "garmin_analytics_loader"
             return connection
 
         with patch.object(BaseHook, "get_connection", side_effect=get_connection):
-            task.execute(context)
+            task.execute({})
 
     return admin, execute
 
