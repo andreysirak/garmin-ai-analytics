@@ -1,5 +1,6 @@
 package com.garmin.analytics.chat.repository.summary.impl;
 
+import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload;
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryRecord;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import java.time.LocalDate;
@@ -10,16 +11,17 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectReader;
 
 @Repository
 public class GarminDailySummaryRepositoryPostgresImpl implements GarminDailySummaryRepository {
 
   private final JdbcClient jdbc;
-  private final ObjectMapper mapper;
+  private final ObjectReader payloadReader;
 
   public GarminDailySummaryRepositoryPostgresImpl(JdbcClient jdbc, ObjectMapper mapper) {
     this.jdbc = jdbc;
-    this.mapper = mapper;
+    this.payloadReader = mapper.readerFor(GarminDailySummaryPayload.class);
   }
 
   @Override
@@ -40,8 +42,8 @@ public class GarminDailySummaryRepositoryPostgresImpl implements GarminDailySumm
         .list().stream()
         .map(row -> {
           try {
-            var payload = mapper.readTree(row.payload());
-            if (payload == null || !payload.isObject()) {
+            GarminDailySummaryPayload payload = payloadReader.readValue(row.payload());
+            if (payload == null) {
               throw new DataRetrievalFailureException(
                   "Invalid Garmin daily summary for " + row.calendarDate());
             }

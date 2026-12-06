@@ -20,8 +20,8 @@ public class GarminDailySummaryTools {
 
   @Tool(name = "get_daily_summary_data", description = """
       Retrieve original Garmin daily summary readings for an inclusive calendar date range.
-      Each result includes the staging calendar date and the complete recorded Garmin JSON
-      payload. Dates absent from the result have no staging record. Missing or null
+      Each result includes the staging calendar date and typed daily measurements:
+      totalSteps, restingHeartRate, activeKilocalories and sleepingSeconds. Dates absent from the result have no staging record. Missing or null
       measurements are unavailable, not zero. Recorded zero is a valid measurement.
       Do not invent missing readings or infer overnight sleep quality from daily-summary
       sleepingSeconds; detailed overnight sleep is a separate data source.

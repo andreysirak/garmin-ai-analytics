@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload;
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryRecord;
 import com.garmin.analytics.chat.service.summary.GarminDailySummaryService;
 import com.garmin.analytics.chat.support.ChatTestSupport;
@@ -33,7 +34,7 @@ class GarminDailySummaryToolsTest {
   void delegatesToService() {
     var date = LocalDate.of(2026, 11, 9);
     var records = List.of(new GarminDailySummaryRecord(date,
-        ChatTestSupport.JSON.readTree("{\"totalSteps\":2000}")));
+        new GarminDailySummaryPayload(2000L, null, null, null)));
     when(service.getDailySummaryData(date, date)).thenReturn(records);
     assertThat(tools.getDailySummaryData(date, date)).isSameAs(records);
   }

@@ -45,9 +45,9 @@ class GarminDailySummaryRepositoryPostgresImplTest {
 
     assertThat(result).hasSize(1);
     assertThat(result.getFirst().calendarDate()).isEqualTo(DATE);
-    assertThat(result.getFirst().payload().path("totalSteps").asInt()).isZero();
-    assertThat(result.getFirst().payload().path("restingHeartRate").isNull()).isTrue();
-    assertThat(result.getFirst().payload().path("extraGarminField").asInt()).isEqualTo(42);
+    assertThat(result.getFirst().payload().totalSteps()).isZero();
+    assertThat(result.getFirst().payload().restingHeartRate()).isNull();
+    assertThat(result.getFirst().payload().sleepingSeconds()).isNull();
   }
 
   @Test

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
+import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload;
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryRecord;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import com.garmin.analytics.chat.support.ChatTestSupport;
@@ -27,7 +28,7 @@ class GarminDailySummaryServiceImplTest {
   @Test
   void delegatesWithoutTransformingPayload() {
     var records = List.of(new GarminDailySummaryRecord(DATE,
-        ChatTestSupport.JSON.readTree("{\"totalSteps\":0}")));
+        new GarminDailySummaryPayload(0L, null, null, null)));
     when(repository.findByPeriod(ChatTestSupport.PROPERTIES.profileId(), DATE, DATE))
         .thenReturn(records);
     assertThat(service.getDailySummaryData(DATE, DATE)).isSameAs(records);

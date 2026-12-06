@@ -35,11 +35,11 @@ GRANT SELECT ON TABLE staging.stg_garmin_sleep TO garmin_chat_reader;
 
 ## Daily Summary retrieval v2
 
-`GarminDailySummaryTools.get_daily_summary_data(startDate, endDate)` retrieves complete
-recorded JSONB payloads from `staging.stg_garmin_daily_summary` through a
+`GarminDailySummaryTools.get_daily_summary_data(startDate, endDate)` retrieves selected typed readings from recorded JSONB payloads from `staging.stg_garmin_daily_summary` through a
 profile-scoped `JdbcClient` query. The tool returns the staging calendar date
-and original JSON for each available row, preserving missing, null and zero
-readings. It uses the configured inclusive query-day limit.
+and a typed payload containing totalSteps, restingHeartRate, activeKilocalories
+and sleepingSeconds, preserving missing, null and zero readings. Unknown Garmin
+fields are ignored. It uses the configured inclusive query-day limit.
 
 `GarminDailySummaryService` and `GarminDailySummaryRepository` are separate
 interfaces with Spring-managed implementations. This new tool is independent
