@@ -4,6 +4,8 @@ import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.model.DateRange;
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryRecord;
+import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload;
+import com.garmin.analytics.chat.model.summary.GarminDailySummarySectionRecord;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import com.garmin.analytics.chat.service.summary.GarminDailySummaryService;
 import java.time.Clock;
@@ -28,6 +30,45 @@ public class GarminDailySummaryServiceImpl implements GarminDailySummaryService 
   @Override
   public List<GarminDailySummaryRecord> getDailySummaryData(
       LocalDate startDate, LocalDate endDate) {
+    validateDates(startDate, endDate);
+    return repository.findByPeriod(properties.profileId(), startDate, endDate);
+  }
+  @Override
+  public List<GarminDailySummarySectionRecord<GarminDailySummaryPayload.Movement>> getMovementData(
+      LocalDate startDate, LocalDate endDate) {
+    validateDates(startDate, endDate);
+    return repository.findMovementByPeriod(properties.profileId(), startDate, endDate);
+  }
+
+  @Override
+  public List<GarminDailySummarySectionRecord<GarminDailySummaryPayload.HeartRate>> getHeartRateData(
+      LocalDate startDate, LocalDate endDate) {
+    validateDates(startDate, endDate);
+    return repository.findHeartRateByPeriod(properties.profileId(), startDate, endDate);
+  }
+
+  @Override
+  public List<GarminDailySummarySectionRecord<GarminDailySummaryPayload.Calories>> getCaloriesData(
+      LocalDate startDate, LocalDate endDate) {
+    validateDates(startDate, endDate);
+    return repository.findCaloriesByPeriod(properties.profileId(), startDate, endDate);
+  }
+
+  @Override
+  public List<GarminDailySummarySectionRecord<GarminDailySummaryPayload.Stress>> getStressData(
+      LocalDate startDate, LocalDate endDate) {
+    validateDates(startDate, endDate);
+    return repository.findStressByPeriod(properties.profileId(), startDate, endDate);
+  }
+
+  @Override
+  public List<GarminDailySummarySectionRecord<GarminDailySummaryPayload.BodyBattery>> getBodyBatteryData(
+      LocalDate startDate, LocalDate endDate) {
+    validateDates(startDate, endDate);
+    return repository.findBodyBatteryByPeriod(properties.profileId(), startDate, endDate);
+  }
+
+  private void validateDates(LocalDate startDate, LocalDate endDate) {
     if (startDate == null || endDate == null) {
       throw new InvalidAnalyticsRequest("Provide both daily summary dates.");
     }
@@ -41,6 +82,5 @@ public class GarminDailySummaryServiceImpl implements GarminDailySummaryService 
       throw new InvalidAnalyticsRequest("Choose at most " + properties.maxQueryDays()
           + " calendar days (inclusive).");
     }
-    return repository.findByPeriod(properties.profileId(), startDate, endDate);
   }
 }

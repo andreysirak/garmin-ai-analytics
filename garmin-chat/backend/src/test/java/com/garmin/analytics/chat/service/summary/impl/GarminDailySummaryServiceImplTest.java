@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload;
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryRecord;
+import com.garmin.analytics.chat.model.summary.GarminDailySummarySectionRecord;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.time.Clock;
@@ -60,5 +61,21 @@ class GarminDailySummaryServiceImplTest {
     serviceInOslo.getDailySummaryData(todayInOslo, todayInOslo);
     assertThatThrownBy(() -> serviceInOslo.getDailySummaryData(
         todayInOslo, todayInOslo.plusDays(1))).isInstanceOf(InvalidAnalyticsRequest.class);
+  }
+  @Test
+  void specializedRequestsUseTheSameDateValidationAndProfile() {
+    var readings = List.of(new GarminDailySummarySectionRecord<GarminDailySummaryPayload.Movement>(
+        DATE, null));
+    when(repository.findMovementByPeriod(ChatTestSupport.PROPERTIES.profileId(), DATE, DATE))
+        .thenReturn(readings);
+    assertThat(service.getMovementData(DATE, DATE)).isSameAs(readings);
+    assertThatThrownBy(() -> service.getHeartRateData(DATE, DATE.minusDays(1)))
+        .isInstanceOf(InvalidAnalyticsRequest.class);
+    assertThatThrownBy(() -> service.getCaloriesData(null, DATE))
+        .isInstanceOf(InvalidAnalyticsRequest.class);
+    assertThatThrownBy(() -> service.getStressData(DATE.minusDays(31), DATE))
+        .isInstanceOf(InvalidAnalyticsRequest.class);
+    assertThatThrownBy(() -> service.getBodyBatteryData(DATE, LocalDate.MAX))
+        .isInstanceOf(InvalidAnalyticsRequest.class);
   }
 }

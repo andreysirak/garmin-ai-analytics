@@ -70,4 +70,33 @@ class GarminDailySummaryRepositoryPostgresImplTest {
         jdbc, ChatTestSupport.JSON).findByPeriod(123L, DATE, DATE))
         .isInstanceOf(DataRetrievalFailureException.class);
   }
+  @Test
+  void selectsOnlyRequestedJsonSectionAndPreservesMissingMeasurements() {
+    var jdbc = mock(JdbcClient.class);
+    var statement = mock(JdbcClient.StatementSpec.class, RETURNS_SELF);
+    JdbcClient.MappedQuerySpec<DailySummaryRow> query = mock();
+    when(jdbc.sql(anyString())).thenReturn(statement);
+    when(statement.query(DailySummaryRow.class)).thenReturn(query);
+    when(query.list()).thenReturn(List.of(
+        new DailySummaryRow(DATE, "{\"steps\":{\"value\":0}}"),
+        new DailySummaryRow(DATE.plusDays(1), null)));
+
+    var records = new GarminDailySummaryRepositoryPostgresImpl(jdbc, ChatTestSupport.JSON)
+        .findMovementByPeriod(123L, DATE, DATE.plusDays(1));
+    var order = inOrder(jdbc, statement, query);
+    order.verify(jdbc).sql(org.mockito.ArgumentMatchers.argThat(sql ->
+        sql.contains("payload -> CAST(:section AS text)")
+            && sql.contains("staging.stg_garmin_daily_summary_v2")
+            && !sql.contains("summary.payload::text")));
+    order.verify(statement).param("section", "movement");
+    order.verify(statement).param("profileId", 123L);
+    order.verify(statement).param("startDate", DATE);
+    order.verify(statement).param("endDate", DATE.plusDays(1));
+    order.verify(statement).query(DailySummaryRow.class);
+    order.verify(query).list();
+
+    assertThat(records.getFirst().data().steps().value()).isZero();
+    assertThat(records.get(1).calendarDate()).isEqualTo(DATE.plusDays(1));
+    assertThat(records.get(1).data()).isNull();
+  }
 }

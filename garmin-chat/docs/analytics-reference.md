@@ -47,6 +47,17 @@ of the Sleep retrieval tool and the existing v1 chat analytics workflow.
 It is not wired into the v1 chain; no aggregations or LLM orchestration are
 introduced here.
 
+The full retrieval tool is accompanied by five focused tools:
+`get_movement_data`, `get_heart_rate_data`, `get_calories_data`,
+`get_stress_data`, and `get_body_battery_data`. Each calls a separate
+parameterized PostgreSQL query selecting only its corresponding JSONB section
+from `staging.stg_garmin_daily_summary_v2`, rather than loading the whole
+payload. Responses preserve the staging calendar date; absent sections become
+null and measured zero values are retained. All six tools share the existing
+service/repository interfaces and date-range validation. This avoids
+unnecessary JSON transfer and LLM output size; any latency advantage versus
+combining multiple sections into one query requires measurement.
+
 ## Analytics selection contract
 
 The model proposes metric, calculation and period fields. Java validates them
