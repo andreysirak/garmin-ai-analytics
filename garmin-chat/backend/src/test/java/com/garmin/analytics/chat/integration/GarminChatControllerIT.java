@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.garmin.analytics.chat.ai.model.ChatModelAvailability.Status;
 import com.garmin.analytics.chat.controller.ChatExceptionHandler;
 import com.garmin.analytics.chat.controller.GarminChatController;
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload.Movement;

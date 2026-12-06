@@ -10,6 +10,7 @@
 | `chat.responseTokens` | 1024; answer token limit and reserved context space |
 | `chat.maxQueryDays` | 31 inclusive calendar days; rejects larger ranges before PostgreSQL |
 | `chat.modelTimeoutSeconds` | 300 seconds per Ollama HTTP call |
+| `frontend.proxyReadTimeoutSeconds` | 1800 seconds, Nginx upstream read inactivity timeout |
 | `ollama.contextLength` | 8192; used by both Spring AI and Ollama |
 | `ollama.model` | `qwen2.5:1.5b-instruct-q4_K_M` |
 | `ollama.resources` | CPU request 250m / limit 2; memory request 1536Mi / limit 3Gi |
@@ -25,8 +26,8 @@ within the selected model's supported window and available memory.
 The configured Ollama model must support tool calling. Spring AI sends the seven
 Garmin tool definitions and loops over model replies that request tools. A
 direct answer uses one inference call. A question with tool calls uses at least
-two. The Helm frontend proxy timeout is twice the per-call model timeout plus
-90 seconds.
+two. The frontend proxy timeout is configured independently of the model timeout.
+It limits how long Nginx waits for data from the synchronous backend response.
 
 Direct backend runs configure the Ollama HTTP read timeout with
 `OLLAMA_REQUEST_TIMEOUT` (default `300s`). The HTTP connect timeout is five
@@ -46,12 +47,9 @@ profile ID. Existing overrides are preserved. Offline checks do not deploy workl
 
 ## Model readiness
 
-The `/actuator/health/ollamaModel` endpoint checks `/api/show` to determine
-whether Ollama can inspect the configured model. The `model` and
-`initialization` fields remain available. A nonempty capability list without
-`completion` marks the model incompatible. Missing or empty metadata leaves
-compatibility unknown and still permits a request. An unavailable or explicitly
-incompatible model returns HTTP 503 with a retry hint.
+Chat calls Ollama directly without an extra `/api/show` capability check.
+Spring Boot's standard health and readiness endpoints remain available.
+Model connection and inference failures are handled by the HTTP transport.
 
 The [opt-in Ollama smoke test](testing.md#live-ollama-tool-calling) checks
 whether the configured model can call the movement tool and answer from

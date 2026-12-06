@@ -12,10 +12,12 @@ chat:
   timezone: Europe/Oslo
   responseTokens: 1024
   maxQueryDays: 31
-  # Per model call. The frontend proxy allows two calls plus 90 seconds.
+  # Read timeout for each Ollama HTTP call.
   modelTimeoutSeconds: 300
 
 frontend:
+  # Nginx waits for data from the synchronous backend; independent of model calls.
+  proxyReadTimeoutSeconds: 1800
   image: garmin-chat-frontend:local
   imagePullPolicy: Never
   resources:

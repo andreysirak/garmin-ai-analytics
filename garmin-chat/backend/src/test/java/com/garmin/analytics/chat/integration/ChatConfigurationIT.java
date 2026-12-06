@@ -10,7 +10,6 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.garmin.analytics.chat.GarminChatApplication;
-import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.controller.ChatExceptionHandler;
 import com.garmin.analytics.chat.controller.GarminChatController;
@@ -61,7 +60,6 @@ class ChatConfigurationIT {
       assertThat(context).hasSingleBean(ChatModel.class);
       assertThat(context).hasSingleBean(ChatClient.Builder.class);
       assertThat(context).hasSingleBean(ChatClient.class);
-      assertThat(context).hasSingleBean(ChatModelAvailability.class);
       assertThat(context).hasSingleBean(GarminSleepRepository.class);
       assertThat(context).hasSingleBean(GarminDailySummaryRepository.class);
       assertThat(context).hasSingleBean(GarminSleepService.class);
@@ -89,9 +87,6 @@ class ChatConfigurationIT {
     var date = LocalDate.of(2026, 1, 1);
     when(summary.findMovementByPeriod(123L, date, date)).thenReturn(List.of());
 
-    server.expect(requestTo(baseUrl + "/api/show"))
-        .andRespond(withSuccess("{\"capabilities\":[\"completion\",\"tools\"]}",
-            MediaType.APPLICATION_JSON));
     server.expect(requestTo(baseUrl + "/api/chat"))
         .andExpect(jsonPath("$.tools.length()").value(7))
         .andExpect(jsonPath("$.format").doesNotExist())

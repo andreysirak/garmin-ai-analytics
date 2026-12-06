@@ -2,7 +2,6 @@ package com.garmin.analytics.chat.support;
 
 import static org.mockito.Mockito.mock;
 
-import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.config.OllamaChatConfiguration;
 import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
@@ -48,16 +47,16 @@ public final class ChatTestSupport {
 
   public static GarminChatService service(ChatModel model) {
     return service(mock(GarminDailySummaryRepository.class), mock(GarminSleepRepository.class),
-        model, () -> ChatModelAvailability.Status.AVAILABLE);
+        model);
   }
 
   public static GarminChatService service(GarminDailySummaryRepository summary,
       GarminSleepRepository sleep, ChatModel model) {
-    return service(summary, sleep, model, () -> ChatModelAvailability.Status.AVAILABLE);
+    return buildService(summary, sleep, model);
   }
 
-  public static GarminChatService service(GarminDailySummaryRepository summary,
-      GarminSleepRepository sleep, ChatModel model, ChatModelAvailability availability) {
+  private static GarminChatService buildService(GarminDailySummaryRepository summary,
+      GarminSleepRepository sleep, ChatModel model) {
     var configuration = new OllamaChatConfiguration();
     var ollamaStub = new ChatModel() {
       @Override
@@ -80,7 +79,7 @@ public final class ChatTestSupport {
         new GarminSleepTools(new GarminSleepServiceImpl(sleep, PROPERTIES, CLOCK)),
         new GarminDailySummaryTools(new GarminDailySummaryServiceImpl(summary, PROPERTIES, CLOCK)),
         new ClassPathResource("prompts/garmin-tool-chat-system.txt"));
-    return new GarminChatServiceImpl(chatClient, availability, PROPERTIES, CLOCK);
+    return new GarminChatServiceImpl(chatClient, PROPERTIES, CLOCK);
   }
 
   public static AssistantMessage.ToolCall tool(String name, String arguments) {

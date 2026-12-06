@@ -11,6 +11,10 @@
         "modelTimeoutSeconds": {"type": "integer", "minimum": 1}
       }
     },
+    "frontend": {
+      "type": "object",
+      "properties": {"proxyReadTimeoutSeconds": {"type": "integer", "minimum": 1}}
+    },
     "ollama": {
       "type": "object",
       "properties": {

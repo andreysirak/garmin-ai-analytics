@@ -1,6 +1,5 @@
 package com.garmin.analytics.chat.service.impl;
 
-import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.model.ModelTransport;
 import com.garmin.analytics.chat.ai.model.exception.ChatModelUnavailableException;
 import com.garmin.analytics.chat.config.GarminChatProperties;
@@ -20,14 +19,12 @@ public class GarminChatServiceImpl implements GarminChatService {
   private static final Logger log = LoggerFactory.getLogger(GarminChatServiceImpl.class);
 
   private final ChatClient chatClient;
-  private final ChatModelAvailability modelAvailability;
   private final GarminChatProperties properties;
   private final Clock clock;
 
-  public GarminChatServiceImpl(ChatClient garminChatClient, ChatModelAvailability modelAvailability,
+  public GarminChatServiceImpl(ChatClient garminChatClient,
       GarminChatProperties properties, Clock clock) {
     this.chatClient = garminChatClient;
-    this.modelAvailability = modelAvailability;
     this.properties = properties;
     this.clock = clock;
   }
@@ -35,7 +32,6 @@ public class GarminChatServiceImpl implements GarminChatService {
   @Override
   public ChatAnswer answer(String question) {
     try {
-      modelAvailability.requireAvailable();
       var today = LocalDate.now(clock.withZone(properties.timezone()));
       var response = ModelTransport.call(() -> chatClient.prompt()
           .system(spec -> spec.param("today", today).param("timezone", properties.timezone())

@@ -125,10 +125,11 @@ class ChartTest(unittest.TestCase):
             with self.subTest(kwargs=kwargs, overrides=overrides):
                 self.assertNotEqual(render(*overrides, **kwargs).returncode, 0)
 
-    def test_model_and_proxy_timeouts_for_default_and_overridden_settings(self):
-        for overrides, expected_model_timeout in (
-            ([], 300),
-            (["--set", "chat.modelTimeoutSeconds=420"], 420),
+    def test_model_and_proxy_timeouts_are_independent(self):
+        for overrides, model_timeout, proxy_timeout in (
+            ([], 300, 1800),
+            (["--set", "chat.modelTimeoutSeconds=420"], 420, 1800),
+            (["--set", "frontend.proxyReadTimeoutSeconds=2400"], 300, 2400),
         ):
             with self.subTest(overrides=overrides):
                 result = render(*overrides)
@@ -138,10 +139,10 @@ class ChartTest(unittest.TestCase):
                 frontend = next(item for item in resources if item["kind"] == "Deployment"
                                 and item["metadata"]["name"] == "garmin-chat-frontend")
                 env = environment(frontend["spec"]["template"]["spec"]["containers"][0])
-                per_call = int(config["OLLAMA_REQUEST_TIMEOUT"].removesuffix("s"))
-                proxy = int(env["API_PROXY_TIMEOUT_SECONDS"]["value"])
-                self.assertEqual(per_call, expected_model_timeout)
-                self.assertEqual(proxy, 2 * per_call + 90)
-                template = (ROOT / "garmin-chat/frontend/nginx.conf.template").read_text()
-                self.assertIn("proxy_read_timeout ${API_PROXY_TIMEOUT_SECONDS}s;", template)
-        self.assertNotEqual(render("--set", "chat.modelTimeoutSeconds=0").returncode, 0)
+                self.assertEqual(int(config["OLLAMA_REQUEST_TIMEOUT"].removesuffix("s")),
+                                 model_timeout)
+                self.assertEqual(int(env["API_PROXY_TIMEOUT_SECONDS"]["value"]), proxy_timeout)
+        for invalid in ("chat.modelTimeoutSeconds=0", "frontend.proxyReadTimeoutSeconds=0"):
+            self.assertNotEqual(render("--set", invalid).returncode, 0)
+        template = (ROOT / "garmin-chat/frontend/nginx.conf.template").read_text()
+        self.assertIn("proxy_read_timeout ${API_PROXY_TIMEOUT_SECONDS}s;", template)
