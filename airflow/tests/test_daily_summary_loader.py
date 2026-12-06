@@ -26,7 +26,7 @@ def test_loader_configuration_and_dependencies(dag, source, operator):
     assert task.json_file == ingestion.output_json_file
     assert task.json_file.operator is ingestion
     assert task.json_file.key == OUTPUT_JSON_FILE_XCOM_KEY
-    assert task.postgres_conn_id == "garmin_analytics_loader"
+    assert task.conn_id == "garmin_analytics_loader"
     setup = dag.get_task(f"ensure_{source}_staging")
     assert setup.params["schema_name"] == task.schema_name == "staging"
     assert setup.params["table_name"] == task.table_name == f"stg_garmin_{source}"
@@ -71,7 +71,7 @@ def test_loader_and_ingestion_render_same_processing_date(
     assert loader.processing_date == ingestion.date == expected
     assert loader.json_file == archived_file
     assert loader.json_file.endswith(f"/{expected}/4/{expected}.json")
-    assert loader.template_fields == expected_fields
+    assert set(expected_fields) <= set(loader.template_fields)
     assert context["ti"].xcom_pull.call_args_list == [
         call(task_ids=task_id, key=OUTPUT_JSON_FILE_XCOM_KEY, default=ANY, map_indexes=None)
         for task_id in archived_files

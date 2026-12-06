@@ -9,7 +9,6 @@ import pytest
 from airflow.exceptions import AirflowException
 
 from garmin_airflow_operators import GarminSleepLoadOperator
-from garmin_airflow_operators import json_archive_load_operator as loader_module
 
 
 @pytest.fixture
@@ -52,27 +51,6 @@ def test_null_calendar_date_uses_processing_date_without_summary(sleep_task):
     )
 
 
-@pytest.mark.parametrize("raw_json, complete, error", [
-    ('{"userProfilePK":12}', True, "calendarDate"),
-    ('{"userProfilePK":12,"calendarDate":"2026-11-08"}', True, "does not match"),
-    ('{"userProfilePK":12,"calendarDate":"2026-11-09"}', False, "_SUCCESS"),
-    ('{"userProfilePK":12,', True, "not valid JSON"),
-    ("[]", True, "must be an object"),
-])
-def test_invalid_sleep_archive_is_rejected_before_database(
-    sleep_task, raw_json, complete, error
-):
-    archive = Path(sleep_task.json_file)
-    archive.write_text(raw_json, encoding="utf-8")
-    if complete:
-        (archive.parent / "_SUCCESS").touch()
-    with patch.object(loader_module, "PostgresHook") as hook:
-        with pytest.raises(AirflowException, match=error):
-            sleep_task.execute({})
-    hook.assert_not_called()
-    assert archive.read_text(encoding="utf-8") == raw_json
-
-
 def test_sleep_binds_original_json_and_uses_packaged_upsert(sleep_task):
     archive = Path(sleep_task.json_file)
     raw_json = (
@@ -81,10 +59,9 @@ def test_sleep_binds_original_json_and_uses_packaged_upsert(sleep_task):
         '"unknownGarminField":[true,0.12345678901234567890123456789]}\r\n'
     )
     archive.write_bytes(raw_json.encode("utf-8"))
-    (archive.parent / "_SUCCESS").touch()
-    with patch.object(loader_module, "PostgresHook") as hook:
+    with patch.object(sleep_task, "get_db_hook") as hook:
         sleep_task.execute({})
-    hook.assert_called_once_with(postgres_conn_id="synthetic_loader", log_sql=False)
+    hook.assert_called_once_with()
     run = hook.return_value.run
     run.assert_called_once()
     call = run.call_args.kwargs

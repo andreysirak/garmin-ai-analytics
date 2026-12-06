@@ -6,7 +6,7 @@ from garmin_airflow_operators.data_check_operator import (
     GarminDailySummaryV2CheckOperator,
     GarminSleepCheckOperator,
 )
-from garmin_airflow_operators.json_archive_load_operator import JsonArchiveLoadOperator
+from garmin_airflow_operators.garmin_json_to_postgres_operator import GarminJsonToPostgresOperator
 from garmin_airflow_operators.sleep_load_operator import GarminSleepLoadOperator
 
 __all__ = [
@@ -15,5 +15,5 @@ __all__ = [
     "GarminDailySummaryV2LoadOperator",
     "GarminSleepCheckOperator",
     "GarminSleepLoadOperator",
-    "JsonArchiveLoadOperator",
+    "GarminJsonToPostgresOperator",
 ]

@@ -251,12 +251,11 @@ template and passes it through the required `output_dir` parameter; `mount_path`
 controls only the stable PVC mount.
 
 The loading project is `garmin-airflow-operators/`, with a standard `src/` layout
-and packaged SQL resources. `GarminDailySummaryLoadOperator` inherits archive
-validation and transactional execution from `JsonArchiveLoadOperator`. Ingestion
-remains in its existing project. The shared archive reader can be unit-tested
-with temporary files without running a DAG or accessing PostgreSQL. The loader's unit tests mock XCom and
-PostgresHook; the DAG tests resolve the named file XCom reference with a mocked
-task instance and inspect wiring and rendered dates without executing DAG tasks. See [issue #38 verification](docs/verification/0038-daily-summary-loader.md)
+and packaged SQL resources. `GarminDataCheckOperator` validates active ingestion
+archives before `GarminJsonToPostgresOperator` runs the UPSERT through Airflow's
+SQL operator. Unit tests use temporary files and mock XCom and SQL execution.
+DAG tests resolve the named file XCom reference with a mocked task instance
+and inspect wiring and rendered dates. See [issue #38 verification](docs/verification/0038-daily-summary-loader.md)
 for the unit-only commands.
 
 Python tests mock Kubernetes operations and use synthetic credentials and

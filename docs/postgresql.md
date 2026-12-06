@@ -307,8 +307,8 @@ strings in the payload without timezone conversion.
 
 `load_daily_summary_staging` (#38) configures `GarminDailySummaryLoadOperator` from
 `garmin_airflow_operators.daily_summary_load_operator` in the standalone
-`garmin-airflow-operators/` project. It inherits archive validation and database
-execution from `JsonArchiveLoadOperator`. The disabled DAG configuration shows
+`garmin-airflow-operators/` project. It inherits parameterized SQL execution
+from `GarminJsonToPostgresOperator`. The disabled DAG configuration shows
 `json_file=ingest_daily_summary.output_json_file`, the templated processing date,
 PostgreSQL Connection ID, and the schema and table names. The daily-summary
 subclass passes `sql_resource="sql/daily_summary_upsert.sql"` to the base
@@ -319,11 +319,10 @@ XCom. Airflow resolves the named file reference before loader execution. The
 loader opens that path directly without an internal `xcom_pull`, filename
 construction, or latest-attempt search. `json_file` and `processing_date` are
 template fields; the latter verifies the payload date independently of its filename.
-The file path must be absolute and comes directly from ingestion; no archive
-root is configured in either loader class. The file's parent
-must contain an empty `_SUCCESS` marker, and JSON/marker symlinks must resolve
-within that parent.
-It validates an object with a positive integer `userProfileId` that fits bigint
+For the active V2 and Sleep pipelines, Check validates the archive path,
+requires an empty `_SUCCESS` marker, and verifies that the JSON object contains
+available data before Load runs.
+The V1 loader requires a positive integer `userProfileId` that fits bigint
 and a valid `calendarDate` in `YYYY-MM-DD` form matching the DAG's processing date.
 Missing files, invalid JSON/keys, and date mismatches fail before database access.
 The task stores that key and the complete object in one transaction using

@@ -96,6 +96,7 @@ if available == "sleep":
             "AIRFLOW__CORE__DAGS_FOLDER": str(Path(__file__).resolve().parents[1] / "dags"),
             "AIRFLOW__CORE__LOAD_EXAMPLES": "False",
             "AIRFLOW__DATABASE__SQL_ALCHEMY_CONN": f"sqlite:///{tmp_path / 'airflow.db'}",
+            "AIRFLOW_CONN_GARMIN_ANALYTICS_LOADER": "postgres://garmin_loader@localhost/garmin_analytics",
         },
         capture_output=True,
         check=False,

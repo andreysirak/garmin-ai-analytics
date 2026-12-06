@@ -1,16 +1,16 @@
-"""Validate V2 archives through the loader without contacting PostgreSQL."""
+"""Prepare V2 UPSERT parameters without contacting PostgreSQL."""
 
 from unittest.mock import patch
 
 import pytest
 from airflow.exceptions import AirflowException
+from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
 from garmin_airflow_operators import GarminDailySummaryV2LoadOperator
-from garmin_airflow_operators import json_archive_load_operator as loader_module
 
 
 @pytest.fixture
 def run_load():
-    with patch.object(loader_module, "PostgresHook") as hook:
+    with patch.object(SQLExecuteQueryOperator, "get_db_hook") as hook:
         def run(archive, date="2026-11-09"):
             return GarminDailySummaryV2LoadOperator(
                 task_id="load_v2", json_file=str(archive), processing_date=date,
@@ -36,7 +36,7 @@ def test_v2_binds_the_original_response(
 
     assert load(archive) is None
 
-    hook.assert_called_once_with(postgres_conn_id="garmin_analytics_loader", log_sql=False)
+    hook.assert_called_once_with()
     hook.return_value.run.assert_called_once()
     arguments = hook.return_value.run.call_args.kwargs
     assert arguments["parameters"] == (str(archive), original.decode("utf-8"))
@@ -46,16 +46,10 @@ def test_v2_binds_the_original_response(
 
 
 @pytest.mark.parametrize("contents, error", [
-    (b'{"data":', "not valid JSON"),
-    (b"[]", "must be an object"),
-    (b"{}", "data must be an array"),
-    (b'{"data":null}', "data must be an array"),
-    (b'{"data":{}}', "data must be an array"),
-    (b'{"data":"[]"}', "data must be an array"),
     (b'{"data":[null]}', r"data\[0\] must be an object"),
     (b'{"data":[[]]}', r"data\[0\] must be an object"),
 ])
-def test_v2_rejects_invalid_response_shape(run_load, write_summary_v2_archive, contents, error):
+def test_v2_rejects_non_object_upsert_records(run_load, write_summary_v2_archive, contents, error):
     load, hook = run_load
     archive = write_summary_v2_archive({"data": []})
     archive.write_bytes(contents)
@@ -128,10 +122,11 @@ def test_v2_rejects_duplicate_business_keys_regardless_of_uuid(
     hook.assert_not_called()
 
 
-def test_v2_requires_a_completed_archive(run_load, write_summary_v2_archive):
+def test_v2_loader_does_not_check_archive_completion_or_availability(
+    run_load, write_summary_v2_archive
+):
     load, hook = run_load
     archive = write_summary_v2_archive({"data": []})
     (archive.parent / "_SUCCESS").unlink()
-    with pytest.raises(AirflowException, match="_SUCCESS"):
-        load(archive)
-    hook.assert_not_called()
+    load(archive)
+    hook.return_value.run.assert_called_once()

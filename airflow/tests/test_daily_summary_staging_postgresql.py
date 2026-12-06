@@ -12,6 +12,7 @@ import secrets
 from unittest.mock import patch
 
 import pytest
+from airflow.exceptions import AirflowException
 from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
 from airflow.providers.postgres.hooks.postgres import USE_PSYCOPG3
 
@@ -265,12 +266,13 @@ def test_loader_inserts_replays_and_replaces_full_payload(loader, tmp_path, summ
     assert (archive.parent / "_SUCCESS").read_bytes() == b""
 
 
-@pytest.mark.parametrize("bad_payload, error", [
-    (b'{"userProfileId":', "not valid JSON"),
-    (b'{"userProfileId":12,"calendarDate":"2026-11-08"}', "does not match"),
+@pytest.mark.parametrize("bad_payload, error_type, message", [
+    (b'{"userProfileId":', json.JSONDecodeError, "Expecting value"),
+    (b'{"userProfileId":12,"calendarDate":"2026-11-08"}', AirflowException, "does not match"),
 ])
-def test_loader_invalid_archive_cannot_write(loader, tmp_path, summary_payload, bad_payload, error):
-    from airflow.exceptions import AirflowException
+def test_loader_invalid_archive_cannot_write(
+    loader, tmp_path, summary_payload, bad_payload, error_type, message
+):
     from airflow.providers.postgres.hooks.postgres import PostgresHook
 
     admin, execute = loader
@@ -280,7 +282,7 @@ def test_loader_invalid_archive_cannot_write(loader, tmp_path, summary_payload, 
     invalid = write_loader_archive(tmp_path, {}, attempt=5)
     invalid.write_bytes(bad_payload)
     with patch.object(PostgresHook, "get_conn") as connect, \
-         pytest.raises(AirflowException, match=error):
+         pytest.raises(error_type, match=message):
         execute(invalid.parent)
     connect.assert_not_called()
     assert table_snapshot(admin) == before

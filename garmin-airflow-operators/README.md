@@ -3,10 +3,11 @@
 A standalone Python project for loading immutable JSON archives into PostgreSQL.
 Ingestion remains in `garmin-integration/garmin-data-ingestion/python`.
 
-`JsonArchiveLoadOperator` validates the archive, loads a subclass's packaged
-SQL, and executes one parameterized transaction. Daily Summary V2, Sleep, and
-the disabled V1 loader each supply their own SQL resource and validate their
-source-specific payload fields.
+`GarminDataCheckOperator` verifies archive completion, valid JSON, and data
+availability. After Check succeeds, `GarminJsonToPostgresOperator` reads the
+same file for its SQL bind parameters and executes the packaged SQL through
+Airflow's `SQLExecuteQueryOperator`. Daily Summary V2, Sleep, and the disabled
+V1 loader each supply their own UPSERT and prepare its database keys.
 
 ```python
 from garmin_airflow_operators import GarminDailySummaryV2LoadOperator
@@ -23,15 +24,13 @@ load_daily_summary_v2_staging = GarminDailySummaryV2LoadOperator(
 
 Both `json_file` and `processing_date` are templated. Ingestion publishes the full
 archived JSON path under `output_json_file` after success and exposes its named
-XCom reference as `output_json_file`. Airflow resolves that reference for the
-loader. The legacy `output_dir` XCom remains available to existing callers.
-The loader takes an absolute file path directly; it does not pull XCom, search
-attempts, or construct a filename from the processing date. There is no configured
-archive root. Its parent must contain an empty `_SUCCESS` marker; file and marker
-symlinks must stay within that parent directory. The DAG keeps the path sourced
-from ingestion through the named XCom reference.
+XCom reference as `output_json_file`. Airflow resolves that reference for
+Check and Load. The legacy `output_dir` XCom remains available to existing
+callers. Check requires an absolute file path and an empty `_SUCCESS` marker
+alongside the file, with file and marker symlinks contained in the archive
+directory.
 
-The reader requires a UTF-8 JSON object. The V1 loader additionally requires a
+Check requires a UTF-8 JSON object. The V1 loader requires a
 positive bigint `userProfileId` and `calendarDate` matching the processing date.
 The original JSON text is bound directly to JSONB, retaining all nested data,
 numeric precision, and line endings. Archive files are never rewritten.
@@ -57,7 +56,7 @@ pytest -q garmin-airflow-operators/tests airflow/tests/test_daily_summary_loader
 ruff check garmin-airflow-operators airflow/dags airflow/tests
 ```
 
-Tests use temporary archives and mocked XCom/PostgresHook. The Airflow Dockerfile
+Tests use temporary archives and mock XCom and SQL execution. The Airflow Dockerfile
 copies the package, including its SQL directory, into the existing Python path.
 Rebuild/load the Airflow image after changes; source-only DAG updates do not
 install the new package in an existing deployment.

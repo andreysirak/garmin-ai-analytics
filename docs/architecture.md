@@ -136,9 +136,10 @@ the schema and table to each setup and load pair. Sleep stores one full parsed
 response per user and date in `payload jsonb`. Daily Summary V2 stores one
 `data[]` object per user and date along with its archive path. Daily Summary V1
 is disabled. Airflow resolves each loader's named XCom reference to the exact
-archive file published by ingestion. `JsonArchiveLoadOperator` requires an
-empty `_SUCCESS` marker alongside that file and binds the JSON text for the
-UPSERT. Corrected responses replace the payload on the same business key, and
+archive file published by ingestion. Check validates the archive, its empty
+`_SUCCESS` marker, and data availability. `GarminJsonToPostgresOperator` reads
+the same file and binds its JSON text for the UPSERT using Airflow's SQL
+operator. Corrected responses replace the payload on the same business key, and
 raw archive bytes stay intact. With LocalExecutor, the scheduler reads the
 existing kind archive mount read-only and receives its host GID through Makefile.
 

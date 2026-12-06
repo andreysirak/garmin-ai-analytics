@@ -10,8 +10,8 @@ from unittest.mock import patch
 import pytest
 from airflow.exceptions import AirflowException
 
-from garmin_airflow_operators import JsonArchiveLoadOperator
-from garmin_airflow_operators import json_archive_load_operator as loader_module
+from garmin_airflow_operators import GarminJsonToPostgresOperator
+from garmin_airflow_operators import garmin_json_to_postgres_operator as loader_module
 
 
 @pytest.mark.parametrize("field, value, error", [
@@ -55,7 +55,7 @@ def test_subclass_accepts_bigint_limits_and_preserves_decimal_text(task, payload
 def test_daily_summary_loads_dag_filename_and_packaged_upsert(
     task, archive, context, caplog, json_filename
 ):
-    assert isinstance(task, JsonArchiveLoadOperator)
+    assert isinstance(task, GarminJsonToPostgresOperator)
     before = archive.read_bytes()
     archive.rename(archive.parent / json_filename)
     task.json_file = str(archive.parent / json_filename)
@@ -64,10 +64,10 @@ def test_daily_summary_loads_dag_filename_and_packaged_upsert(
     other.mkdir()
     (other / json_filename).write_text("invalid JSON")
     task.render_template_fields(context)
-    with patch.object(loader_module, "PostgresHook") as hook:
+    with patch.object(task, "get_db_hook") as hook:
         assert task.execute(context) is None
     context["ti"].xcom_pull.assert_not_called()
-    hook.assert_called_once_with(postgres_conn_id="synthetic_loader", log_sql=False)
+    hook.assert_called_once_with()
     hook.return_value.run.assert_called_once()
     call = hook.return_value.run.call_args.kwargs
     assert 'INSERT INTO "test_staging"."summary"' in call["sql"]
@@ -86,19 +86,18 @@ def test_daily_summary_loads_dag_filename_and_packaged_upsert(
 
 def test_both_fields_are_templated(task, context, archive):
     task.render_template_fields(context)
-    assert task.template_fields == ("json_file", "processing_date")
+    assert {"json_file", "processing_date"} <= set(task.template_fields)
     assert task.processing_date == "2026-11-09"
     assert task.json_file == str(archive)
 
 
-@pytest.mark.parametrize("failure", ["missing_path", "missing_file", "marker", "json", "date", "profile"])
-def test_validation_failure_precedes_sql_loading_and_database(task, archive, context, tmp_path, failure):
-    if failure == "missing_path":
-        task.json_file = None
-    elif failure == "missing_file":
+@pytest.mark.parametrize("failure, error", [
+    ("missing_file", FileNotFoundError), ("json", json.JSONDecodeError),
+    ("date", AirflowException), ("profile", AirflowException),
+])
+def test_validation_failure_precedes_sql_loading_and_database(task, archive, context, tmp_path, failure, error):
+    if failure == "missing_file":
         context["params"]["json_file"] = str(tmp_path / "outside.json")
-    elif failure == "marker":
-        (archive.parent / "_SUCCESS").unlink()
     elif failure == "json":
         archive.write_bytes(b'{"userProfileId":')
     elif failure == "date":
@@ -107,9 +106,9 @@ def test_validation_failure_precedes_sql_loading_and_database(task, archive, con
         archive.write_text('{"userProfileId":false,"calendarDate":"2026-11-09"}')
     before = archive.read_bytes()
     task.render_template_fields(context)
-    with patch.object(loader_module, "PostgresHook") as hook, \
+    with patch.object(task, "get_db_hook") as hook, \
          patch.object(loader_module.resources, "files") as sql, \
-         pytest.raises(AirflowException):
+         pytest.raises(error):
         task.execute(context)
     sql.assert_not_called()
     hook.assert_not_called()
@@ -120,7 +119,7 @@ def test_validation_failure_precedes_sql_loading_and_database(task, archive, con
 def test_database_failure_propagates_without_changing_archive(task, archive, context):
     before = archive.read_bytes()
     task.render_template_fields(context)
-    with patch.object(loader_module, "PostgresHook") as hook:
+    with patch.object(task, "get_db_hook") as hook:
         hook.return_value.run.side_effect = RuntimeError("synthetic database failure")
         with pytest.raises(RuntimeError, match="synthetic database failure"):
             task.execute(context)

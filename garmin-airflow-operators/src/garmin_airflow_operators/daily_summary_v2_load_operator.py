@@ -8,13 +8,13 @@ from uuid import UUID
 from airflow.exceptions import AirflowException
 from airflow.sdk import XComArg
 
-from garmin_airflow_operators.json_archive_load_operator import (
-    JsonArchiveLoadOperator,
+from garmin_airflow_operators.garmin_json_to_postgres_operator import (
+    GarminJsonToPostgresOperator,
     parse_calendar_date,
 )
 
 
-class GarminDailySummaryV2LoadOperator(JsonArchiveLoadOperator):
+class GarminDailySummaryV2LoadOperator(GarminJsonToPostgresOperator):
     """Validate the entire response before binding it for a set-based upsert."""
 
     def __init__(
@@ -39,14 +39,8 @@ class GarminDailySummaryV2LoadOperator(JsonArchiveLoadOperator):
 
     def prepare_parameters(self, payload: dict, raw_json: str) -> tuple[str | XComArg, str]:
         expected_date = parse_calendar_date(self.processing_date, "Resolved processing date")
-        records = payload.get("data")
-        if not isinstance(records, list):
-            raise AirflowException("Daily Summary V2 data must be an array")
-        if not records:
-            self.log.info("Daily Summary V2 data is empty for %s; staging zero rows", expected_date)
-
         seen_keys: set[tuple[int, date]] = set()
-        for index, record in enumerate(records):
+        for index, record in enumerate(payload["data"]):
             field = f"Daily Summary V2 data[{index}]"
             if not isinstance(record, dict):
                 raise AirflowException(f"{field} must be an object")

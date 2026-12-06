@@ -7,13 +7,13 @@ from datetime import date
 from airflow.exceptions import AirflowException
 from airflow.sdk import XComArg
 
-from garmin_airflow_operators.json_archive_load_operator import (
-    JsonArchiveLoadOperator,
+from garmin_airflow_operators.garmin_json_to_postgres_operator import (
+    GarminJsonToPostgresOperator,
     parse_calendar_date,
 )
 
 
-class GarminSleepLoadOperator(JsonArchiveLoadOperator):
+class GarminSleepLoadOperator(GarminJsonToPostgresOperator):
     """Validate the Sleep date and bind the staging key and original JSON."""
 
     def __init__(
