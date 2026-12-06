@@ -34,9 +34,8 @@ class SleepAnalyticsServiceTest {
   private final SleepAnalyticsRepository repository = mock(SleepAnalyticsRepository.class);
   private static final long PROFILE = ChatTestSupport.PROPERTIES.profileId();
 
-  private final SleepPayloadMapper mapper = new SleepPayloadMapper(ChatTestSupport.JSON);
   private final SleepAnalyticsService service = new SleepAnalyticsService(
-      repository, ChatTestSupport.PROPERTIES, ChatTestSupport.CLOCK, mapper);
+      repository, ChatTestSupport.PROPERTIES, ChatTestSupport.CLOCK, ChatTestSupport.JSON);
 
   @Test
   void readsStagedFieldsAndKeepsGarminAttributionAndWallClockTimes() {
@@ -222,7 +221,8 @@ class SleepAnalyticsServiceTest {
   @Test
   void acceptsTheInclusiveLimitAndUsesTheConfiguredTimezoneForToday() {
     var clock = Clock.fixed(Instant.parse("2026-11-15T23:30:00Z"), ZoneOffset.UTC);
-    var inOslo = new SleepAnalyticsService(repository, ChatTestSupport.PROPERTIES, clock, mapper);
+    var inOslo = new SleepAnalyticsService(repository, ChatTestSupport.PROPERTIES, clock,
+        ChatTestSupport.JSON);
     var today = LocalDate.of(2026, 11, 16);
     var range = new DateRange(today.minusDays(30), today);
     when(repository.findByPeriod(PROFILE, range.startDate(), range.endDate()))

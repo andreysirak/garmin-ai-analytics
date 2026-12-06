@@ -27,7 +27,7 @@ class GarminSleepToolsTest {
   private final SleepAnalyticsRepository repository = mock(SleepAnalyticsRepository.class);
   private final GarminSleepTools tools = new GarminSleepTools(new SleepAnalyticsService(
       repository, ChatTestSupport.PROPERTIES, ChatTestSupport.CLOCK,
-      new SleepPayloadMapper(ChatTestSupport.JSON)));
+      ChatTestSupport.JSON));
   private final DefaultToolCallResultConverter converter = new DefaultToolCallResultConverter();
 
   @Test

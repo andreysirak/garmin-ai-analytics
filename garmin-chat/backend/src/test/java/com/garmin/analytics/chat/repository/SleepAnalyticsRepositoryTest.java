@@ -10,54 +10,59 @@ import static org.mockito.Mockito.when;
 
 import com.garmin.analytics.chat.repository.SleepAnalyticsRepository.SleepRow;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.mockito.ArgumentMatchers;
-import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.SimplePropertyRowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 class SleepAnalyticsRepositoryTest {
 
   @Test
-  void bindsProfileAndInclusiveDatesAndReturnsOnlyTheProjection() throws Exception {
+  void bindsProfileAndInclusiveDatesAndMapsTheOriginalPayload() throws Exception {
     long profile = 123L;
     var start = LocalDate.of(2026, 11, 8);
     var end = start.plusDays(1);
-    String projection = """
-        {"napTimeSeconds": null, "awakeSleepSeconds": 0, "avgSleepStress": 1.234567890123456789}
+    String payload = """
+        {"napTimeSeconds": null, "awakeSleepSeconds": 0, "avgSleepStress": 1.234567890123456789,
+         "additionalGarminField": {"raw": true}}
         """;
+
     var jdbc = mock(JdbcClient.class);
     var statement = mock(JdbcClient.StatementSpec.class, RETURNS_SELF);
     var row = mock(ResultSet.class);
-    when(row.getObject("calendar_date", LocalDate.class)).thenReturn(end);
-    when(row.getString("measurements")).thenReturn(projection);
+    var metadata = mock(ResultSetMetaData.class);
+    when(row.getMetaData()).thenReturn(metadata);
+    when(metadata.getColumnCount()).thenReturn(2);
+    when(row.findColumn("calendar_date")).thenReturn(1);
+    when(row.findColumn("payload")).thenReturn(2);
+    when(row.getObject(1, LocalDate.class)).thenReturn(end);
+    when(row.getString(2)).thenReturn(payload);
+
+    JdbcClient.MappedQuerySpec<SleepRow> query = mock();
+    var mappedRow = new SimplePropertyRowMapper<>(SleepRow.class).mapRow(row, 0);
+    when(query.list()).thenReturn(List.of(mappedRow));
     when(jdbc.sql(anyString())).thenReturn(statement);
-    when(statement.query(ArgumentMatchers.<RowMapper<SleepRow>>any())).thenAnswer(invocation -> {
-      RowMapper<SleepRow> mapper = invocation.getArgument(0);
-      var rows = List.of(mapper.mapRow(row, 0));
-      JdbcClient.MappedQuerySpec<SleepRow> query = mock();
-      when(query.list()).thenReturn(rows);
-      return query;
-    });
+    when(statement.query(SleepRow.class)).thenReturn(query);
 
     var result = new SleepAnalyticsRepository(jdbc).findByPeriod(profile, start, end);
 
     var sql = ArgumentCaptor.forClass(String.class);
-    var order = inOrder(jdbc, statement);
+    var order = inOrder(jdbc, statement, query);
     order.verify(jdbc).sql(sql.capture());
     order.verify(statement).param("profileId", profile);
     order.verify(statement).param("startDate", start);
     order.verify(statement).param("endDate", end);
-    order.verify(statement).query(ArgumentMatchers.<RowMapper<SleepRow>>any());
-    verifyNoMoreInteractions(jdbc, statement);
-    assertThat(sql.getValue()).startsWith("SELECT sleep.calendar_date,")
+    order.verify(statement).query(SleepRow.class);
+    order.verify(query).list();
+    verifyNoMoreInteractions(jdbc, statement, query);
+    assertThat(sql.getValue())
+        .startsWith("SELECT sleep.calendar_date, sleep.payload::text AS payload")
         .contains("FROM staging.stg_garmin_sleep", "sleep.user_profile_id = :profileId",
-            "sleep.calendar_date BETWEEN :startDate AND :endDate", "AS measurements",
-            "ORDER BY sleep.calendar_date", "(sleep.payload -> fields.name) IS NOT NULL")
-        .doesNotContain("SELECT *", "payload AS measurements");
-    assertThat(result).containsExactly(new SleepRow(end, projection));
+            "sleep.calendar_date BETWEEN :startDate AND :endDate", "ORDER BY sleep.calendar_date")
+        .doesNotContain("SELECT *", "jsonb_object_agg");
+    assertThat(result).containsExactly(new SleepRow(end, payload));
   }
-
 }

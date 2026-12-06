@@ -5,8 +5,10 @@ import static com.garmin.analytics.chat.model.sleep.SleepFieldIssue.JSON_NULL;
 import static com.garmin.analytics.chat.model.sleep.SleepFieldIssue.MISSING_PROPERTY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import com.garmin.analytics.chat.analytics.exception.MalformedSleepDataException;
+import com.garmin.analytics.chat.repository.SleepAnalyticsRepository;
 import com.garmin.analytics.chat.repository.SleepAnalyticsRepository.SleepRow;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.time.Instant;
@@ -19,10 +21,12 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.core.JacksonException;
 
-class SleepPayloadMapperTest {
+class GarminSleepPayloadTest {
 
   private static final LocalDate DATE = LocalDate.of(2026, 11, 9);
-  private final SleepPayloadMapper mapper = new SleepPayloadMapper(ChatTestSupport.JSON);
+  private final SleepAnalyticsService service = new SleepAnalyticsService(
+      mock(SleepAnalyticsRepository.class), ChatTestSupport.PROPERTIES, ChatTestSupport.CLOCK,
+      ChatTestSupport.JSON);
 
   @Test
   void discardsOutOfRangeTimestampsAndKeepsValidZeroAndBoundaryReadings() {
@@ -83,11 +87,21 @@ class SleepPayloadMapperTest {
 
   @Test
   void missingRowDoesNotCreateFieldIssues() {
-    var reading = mapper.read(null);
+    var reading = new SleepMeasurements(null);
     assertThat(reading.source()).isNull();
     assertThat(reading.totalNapSeconds()).isNull();
     assertThat(reading.scores()).isNull();
     assertThat(reading.issues()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"2026-11-09T10:00:00Z", " 2026-11-09 "})
+  void calendarDateRequiresTheGarminDateFormat(String date) {
+    var reading = read("""
+        {"calendarDate":"%s"}
+        """.formatted(date));
+    assertThat(reading.source().garminCalendarDate()).isNull();
+    assertThat(reading.issues()).containsEntry("source.garminCalendarDate", INVALID_VALUE);
   }
 
   @ParameterizedTest
@@ -111,7 +125,37 @@ class SleepPayloadMapperTest {
         .hasCauseInstanceOf(JacksonException.class);
   }
 
-  private SleepPayloadMapper.Readings read(String payload) {
-    return mapper.read(new SleepRow(DATE, payload));
+  @Test
+  void bindsNestedScoresAndIgnoresUnmodeledPayloadFields() {
+    var payload = decode("""
+        {
+          "sleepTimeSeconds": 0,
+          "sleepScores": {
+            "overall": {"value": 82, "qualifierKey": "GOOD", "extra": true},
+            "deepPercentage": {"value": "15"},
+            "lightPercentage": {"value": null},
+            "remPercentage": [],
+            "unknownComponent": {"value": 50}
+          },
+          "unrelated": {"history": [1, 2, 3]}
+        }
+        """);
+    var scores = payload.sleepScores().value();
+    assertThat(payload.sleepTimeSeconds().value()).isZero();
+    var overall = scores.overall().value();
+    assertThat(overall.value().value()).isEqualTo(82L);
+    assertThat(overall.qualifierKey().value()).isEqualTo("GOOD");
+    assertThat(scores.deepPercentage().value().value().issue()).isEqualTo(INVALID_VALUE);
+    assertThat(scores.lightPercentage().value().value().issue()).isEqualTo(JSON_NULL);
+    assertThat(scores.remPercentage().issue()).isEqualTo(INVALID_VALUE);
+    assertThat(scores.awakeCount().issue()).isEqualTo(MISSING_PROPERTY);
+  }
+
+  private SleepMeasurements read(String payload) {
+    return new SleepMeasurements(decode(payload));
+  }
+
+  private GarminSleepPayload decode(String payload) {
+    return service.decodePayload(new SleepRow(DATE, payload));
   }
 }

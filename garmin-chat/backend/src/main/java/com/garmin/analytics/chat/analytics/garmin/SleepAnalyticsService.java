@@ -1,11 +1,11 @@
 package com.garmin.analytics.chat.analytics.garmin;
 
-import static com.garmin.analytics.chat.analytics.garmin.SleepPayloadMapper.DURATION;
-import static com.garmin.analytics.chat.analytics.garmin.SleepPayloadMapper.OVERALL_SCORE;
+import static com.garmin.analytics.chat.analytics.garmin.SleepMeasurements.DURATION;
+import static com.garmin.analytics.chat.analytics.garmin.SleepMeasurements.OVERALL_SCORE;
 import static com.garmin.analytics.chat.repository.SleepAnalyticsRepository.SOURCE_TABLE;
 
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
-import com.garmin.analytics.chat.analytics.garmin.SleepPayloadMapper.Readings;
+import com.garmin.analytics.chat.analytics.exception.MalformedSleepDataException;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.model.DateRange;
 import com.garmin.analytics.chat.model.sleep.SleepByDateResult;
@@ -32,6 +32,11 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonToken;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectReader;
 
 @Service
 public class SleepAnalyticsService {
@@ -39,19 +44,20 @@ public class SleepAnalyticsService {
   private final SleepAnalyticsRepository repository;
   private final GarminChatProperties properties;
   private final Clock clock;
-  private final SleepPayloadMapper mapper;
+  private final ObjectReader payloadReader;
 
   SleepAnalyticsService(SleepAnalyticsRepository repository, GarminChatProperties properties,
-      Clock clock, SleepPayloadMapper mapper) {
+      Clock clock, ObjectMapper mapper) {
     this.repository = repository;
     this.properties = properties;
     this.clock = clock;
-    this.mapper = mapper;
+    this.payloadReader = mapper.readerFor(GarminSleepPayload.class)
+        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
   }
 
   public SleepByDateResult getSleepByDate(LocalDate date) {
     var period = load(new DateRange(date, date));
-    var readings = mapper.read(period.rows().get(date));
+    var readings = measurements(period.rows().get(date));
     return new SleepByDateResult(SOURCE_TABLE, date, readings.source(),
         readings.sleepDurationSeconds(), readings.scores(), readings.stages(), readings.schedule(),
         readings.averageSleepStress(), readings.respiration(), readings.totalNapSeconds(),
@@ -60,10 +66,10 @@ public class SleepAnalyticsService {
 
   public SleepSummaryResult getSleepSummary(LocalDate startDate, LocalDate endDate) {
     var period = load(new DateRange(startDate, endDate));
-    var readings = period.rows().values().stream().map(mapper::read).toList();
+    var readings = period.rows().values().stream().map(this::measurements).toList();
     return new SleepSummaryResult(SOURCE_TABLE, startDate, endDate, period.coverage(),
-        statistics(readings, Readings::sleepDurationSeconds, DURATION),
-        statistics(readings, Readings::overallScorePoints, OVERALL_SCORE));
+        statistics(readings, SleepMeasurements::sleepDurationSeconds, DURATION),
+        statistics(readings, SleepMeasurements::overallScorePoints, OVERALL_SCORE));
   }
 
   public SleepScoresResult getSleepScores(LocalDate startDate, LocalDate endDate) {
@@ -115,11 +121,30 @@ public class SleepAnalyticsService {
     return new Period(range, rows);
   }
 
-  private <T> List<T> mapDays(Period period, BiFunction<LocalDate, Readings, T> day) {
+  private <T> List<T> mapDays(Period period, BiFunction<LocalDate, SleepMeasurements, T> day) {
     var range = period.range();
     return range.startDate().datesUntil(range.endDate().plusDays(1))
-        .map(date -> day.apply(date, mapper.read(period.rows().get(date))))
+        .map(date -> day.apply(date, measurements(period.rows().get(date))))
         .toList();
+  }
+
+  private SleepMeasurements measurements(SleepRow row) {
+    return new SleepMeasurements(row == null ? null : decodePayload(row));
+  }
+
+  GarminSleepPayload decodePayload(SleepRow row) {
+    if (row.payload() == null) {
+      throw new MalformedSleepDataException(row.calendarDate(), "JSON projection is absent.");
+    }
+    try (var parser = payloadReader.createParser(row.payload())) {
+      if (parser.nextToken() != JsonToken.START_OBJECT) {
+        throw new MalformedSleepDataException(row.calendarDate(), "Expected a JSON object.");
+      }
+      return payloadReader.readValue(parser);
+    } catch (JacksonException failure) {
+      throw new MalformedSleepDataException(row.calendarDate(), "JSON projection is unreadable.",
+          failure);
+    }
   }
 
   private void validateRange(DateRange range) {
@@ -135,8 +160,8 @@ public class SleepAnalyticsService {
     }
   }
 
-  private static Statistics statistics(List<Readings> readings, Function<Readings, Long> measure,
-      String field) {
+  private static Statistics statistics(List<SleepMeasurements> readings,
+      Function<SleepMeasurements, Long> measure, String field) {
     var issues = new EnumMap<SleepFieldIssue, Integer>(SleepFieldIssue.class);
     int availableDays = 0;
     int zeroDays = 0;
