@@ -1,3 +1,4 @@
+import json
 import os
 import secrets
 from copy import deepcopy
@@ -34,6 +35,34 @@ def summary_payload():
         "bodyBatteryActivityEventList": [{"eventType": "ACTIVITY", "bodyBatteryImpact": -8}],
         "unknownGarminField": {"nested": [1, None, "preserved"]},
     }
+
+
+@pytest.fixture
+def summary_v2_record():
+    return {
+        "uuid": "123e4567-e89b-12d3-a456-426655440000",
+        "userProfilePk": 6201083,
+        "calendarDate": "2026-11-09",
+        "includesWellnessData": True,
+        "includesActivityData": False,
+        "movement": {"steps": {"value": 7491}, "activeMinutes": {"value": 0}},
+        "calories": {},
+        "stress": None,
+        "unknown": {"nested": [0, None, "café", {"value": True}]},
+    }
+
+
+@pytest.fixture
+def write_summary_v2_archive(tmp_path):
+    def write(payload, attempt=1):
+        directory = tmp_path / "daily-summary-v2" / "2026-11-09" / str(attempt)
+        directory.mkdir(parents=True)
+        archive = directory / "2026-11-09.json"
+        archive.write_bytes((json.dumps(payload, ensure_ascii=False, indent=2) + "\r\n").encode())
+        (directory / "_SUCCESS").touch()
+        return archive
+
+    return write
 
 
 @pytest.fixture(scope="module")
