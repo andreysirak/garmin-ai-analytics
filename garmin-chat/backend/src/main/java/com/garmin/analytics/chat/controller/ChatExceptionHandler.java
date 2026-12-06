@@ -1,5 +1,8 @@
 package com.garmin.analytics.chat.controller;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
+
 import org.springframework.ai.retry.NonTransientAiException;
 import org.springframework.ai.retry.TransientAiException;
 import org.springframework.dao.DataAccessException;
@@ -26,18 +29,25 @@ public class ChatExceptionHandler {
   public ResponseEntity<ProblemDetail> modelTransportError(RuntimeException failure) {
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "10")
         .body(ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
-            "The chat model is unavailable or took too long to respond. Please retry shortly."));
+            stackTrace(failure)));
   }
 
   @ExceptionHandler(RuntimeException.class)
   public ProblemDetail unexpectedError(RuntimeException failure) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
-        "The chat request could not be completed.");
+        stackTrace(failure));
   }
 
   @ExceptionHandler(DataAccessException.class)
   public ProblemDetail readingsUnavailable(DataAccessException failure) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
-        "Garmin readings could not be loaded. Check the database and read-only account.");
+        stackTrace(failure));
+  }
+
+  // Temporary local-demo diagnostics. Remove before exposing the API publicly.
+  private static String stackTrace(Exception failure) {
+    var out = new StringWriter();
+    failure.printStackTrace(new PrintWriter(out));
+    return out.toString();
   }
 }

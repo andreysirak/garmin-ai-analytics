@@ -84,7 +84,7 @@ class GarminChatControllerIT {
   }
 
   @Test
-  void returns503WithoutLeakingModelFailureDetails() throws Exception {
+  void returns503WithModelStackTrace() throws Exception {
     var mvc = mvc(service(prompt -> {
       throw new ResourceAccessException("private model details");
     }));
@@ -94,11 +94,12 @@ class GarminChatControllerIT {
         .andExpect(status().isServiceUnavailable())
         .andExpect(header().string("Retry-After", "10"))
         .andExpect(jsonPath("$.detail").value(
-            "The chat model is unavailable or took too long to respond. Please retry shortly."));
+            org.hamcrest.Matchers.containsString(
+                "ResourceAccessException: private model details")));
   }
 
   @Test
-  void returnsSafe500ForAnUnexpectedApplicationFailure() throws Exception {
+  void returns500WithApplicationStackTrace() throws Exception {
     var mvc = mvc(service(prompt -> {
       throw new IllegalStateException("private application details");
     }));
@@ -107,11 +108,12 @@ class GarminChatControllerIT {
             .content("{\"message\":\"Steps?\"}"))
         .andExpect(status().isInternalServerError())
         .andExpect(header().doesNotExist("Retry-After"))
-        .andExpect(jsonPath("$.detail").value("The chat request could not be completed."));
+        .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
+            "IllegalStateException: private application details")));
   }
 
   @Test
-  void explainsModelTimeoutsWithoutLeakingTransportDetails() throws Exception {
+  void includesModelTimeoutCauseInStackTrace() throws Exception {
     var mvc = mvc(service(prompt -> {
       throw new ResourceAccessException("private model URL and request details",
           new java.net.http.HttpTimeoutException("private transport details"));
@@ -122,11 +124,14 @@ class GarminChatControllerIT {
         .andExpect(status().isServiceUnavailable())
         .andExpect(header().string("Retry-After", "10"))
         .andExpect(jsonPath("$.detail").value(
-            "The chat model is unavailable or took too long to respond. Please retry shortly."));
+            org.hamcrest.Matchers.allOf(
+                org.hamcrest.Matchers.containsString("ResourceAccessException"),
+                org.hamcrest.Matchers.containsString(
+                    "Caused by: java.net.http.HttpTimeoutException: private transport details"))));
   }
 
   @Test
-  void returns503WithoutLeakingDatabaseFailureDetails() throws Exception {
+  void returns503WithDatabaseStackTrace() throws Exception {
     var summary = mock(GarminDailySummaryRepository.class);
     when(summary.findMovementByPeriod(123L, YESTERDAY, YESTERDAY))
         .thenThrow(new DataAccessResourceFailureException("private connection details"));
@@ -141,7 +146,8 @@ class GarminChatControllerIT {
             .content("{\"message\":\"Steps?\"}"))
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.detail").value(
-            "Garmin readings could not be loaded. Check the database and read-only account."));
+            org.hamcrest.Matchers.containsString(
+                "DataAccessResourceFailureException: private connection details")));
   }
 
   private MockMvc mvc(GarminChatService service) {
