@@ -22,7 +22,7 @@ In Kubernetes, `GARMIN_CHAT_PROFILE_ID` comes from key `profile-id` in
 Local backend development supplies that environment variable directly.
 
 See the [configuration reference](configuration.md) for chart defaults, local
-overrides, model/context settings and transport/application/proxy timeouts.
+overrides, model/context settings and transport and proxy timeouts.
 
 ## Reader login and Secret (manual setup/review)
 

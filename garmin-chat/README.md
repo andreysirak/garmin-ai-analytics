@@ -96,7 +96,7 @@ work. This chat is not a medical diagnosis or treatment service.
 | Configure credentials and deploy | [Setup guide](docs/setup.md) |
 | Understand tools and request execution | [Analytics reference](docs/analytics-reference.md) |
 | Run offline or live Ollama checks | [Verification guide](docs/testing.md) |
-| Capture a request trace | [Diagnostics](docs/chat-diagnostics.md) |
+| Inspect chat metrics and failures | [Diagnostics](docs/chat-diagnostics.md) |
 | Contribute | [Contribution guide](../CONTRIBUTING.md) |
 
 <details>
@@ -126,7 +126,7 @@ Detailed sections have moved; earlier links remain available here.
 
 <a id="analytics-execution-evidence-and-context-budget"></a>
 
-- [Request execution and context budget](docs/analytics-reference.md#request-execution-and-context-budget)
+- [Request execution](docs/analytics-reference.md#request-execution)
 
 <a id="backend-packages"></a>
 

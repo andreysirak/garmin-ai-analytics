@@ -3,8 +3,6 @@ package com.garmin.analytics.chat.ai.model.impl;
 import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.model.ModelTransport;
 import com.garmin.analytics.chat.ai.model.exception.ChatModelUnavailableException;
-import com.garmin.analytics.chat.execution.exception.ChatRequestInterruptedException;
-import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
 import org.springframework.ai.ollama.api.OllamaApi;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -57,8 +55,7 @@ public class ChatModelAvailabilityOllamaImpl implements ChatModelAvailability, H
   private Status healthStatus() {
     try {
       return status();
-    } catch (ChatModelUnavailableException | ChatRequestTimeoutException
-             | ChatRequestInterruptedException unavailable) {
+    } catch (ChatModelUnavailableException unavailable) {
       return Status.UNAVAILABLE;
     }
   }

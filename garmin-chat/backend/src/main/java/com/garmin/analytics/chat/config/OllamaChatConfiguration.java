@@ -1,6 +1,5 @@
 package com.garmin.analytics.chat.config;
 
-import com.garmin.analytics.chat.ai.model.ChatModelTurnAdvisor;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.tools.sleep.GarminSleepTools;
 import com.garmin.analytics.chat.tools.summary.GarminDailySummaryTools;
@@ -19,12 +18,11 @@ public class OllamaChatConfiguration {
 
   @Bean
   public ChatClient garminChatClient(ChatClient.Builder chatClientBuilder,
-      ChatModelTurnAdvisor chatModelTurnAdvisor, GarminSleepTools sleepTools,
+      GarminSleepTools sleepTools,
       GarminDailySummaryTools dailySummaryTools,
       @Value("classpath:prompts/garmin-tool-chat-system.txt") Resource systemPrompt) {
     return chatClientBuilder.defaultSystem(systemPrompt)
         .defaultTools(sleepTools, dailySummaryTools)
-        .defaultAdvisors(chatModelTurnAdvisor)
         .build();
   }
 

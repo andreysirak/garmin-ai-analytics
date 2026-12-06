@@ -79,8 +79,7 @@ class GarminChatFlowIT {
       return response(answer);
     });
 
-    var date = hasRecord ? YESTERDAY : null;
-    assertThat(chat.answer("Steps yesterday?")).isEqualTo(new ChatAnswer(answer, date, date));
+    assertThat(chat.answer("Steps yesterday?")).isEqualTo(new ChatAnswer(answer, null, null));
     assertThat(modelCalls).hasValue(2);
     verify(summary).findMovementByPeriod(PROFILE, YESTERDAY, YESTERDAY);
     verifyNoMoreInteractions(summary);

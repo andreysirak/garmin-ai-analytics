@@ -32,23 +32,14 @@ The same repository exposes focused queries for `get_movement_data`,
 `get_body_battery_data`. Each query returns the date and the selected section.
 Absent sections are represented by null.
 
-## Request execution and context budget
+## Request execution
 
-Spring AI handles the synchronous tool-calling loop. Each model turn and tool
-read checks the request deadline. The caller waits up to the configured
-deadline and interrupts the worker on timeout or cancellation. JDBC
-statements use the smaller of the configured query timeout and the remaining
-budget rounded up to a whole second.
+Spring AI handles the synchronous tool-calling loop. Ollama HTTP calls and JDBC
+queries use the timeouts in the [configuration reference](configuration.md).
+Large ranges can require a dedicated calculation for exact statistics.
 
-The model-turn advisor checks estimated context usage before inference,
-including tool definitions, prior messages, returned readings, and reserved
-answer space. If the estimate exceeds the context window, chat asks for a
-shorter question or range. Large ranges can require a dedicated calculation
-for exact statistics.
-
-Successful responses keep the `answer`, `startDate`, and `endDate` fields.
-The date fields are populated when the completed reads agree on a contiguous
-range of observed dates. Other answers use null dates.
+Successful responses contain `answer`, `startDate`, and `endDate`. Both date
+fields are currently null.
 
 ## Backend packages
 
@@ -58,6 +49,5 @@ range of observed dates. Other answers use null dates.
 | `service` | Chat service and Garmin sleep/daily-summary validation |
 | `tools` | Spring AI tool definitions for the Garmin services |
 | `repository` | Sleep and daily-summary queries and typed record mapping |
-| `ai.model`, `ai.prompt` | Ollama availability, transport, per-turn diagnostics and context budget |
-| `execution` | Deadline, cancellation and per-request accounting |
-| `config` | Chat client, HTTP and JDBC configuration |
+| `ai.model` | Ollama availability and transport error handling |
+| `config` | Chat client and tool registration |

@@ -9,7 +9,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
-import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
+import com.garmin.analytics.chat.ai.model.exception.ChatModelUnavailableException;
 import java.io.IOException;
 import java.net.http.HttpTimeoutException;
 import org.junit.jupiter.api.Test;
@@ -103,7 +103,8 @@ class ChatModelAvailabilityOllamaImplTest {
         .andRespond(request -> { throw timeout; });
 
     assertThatThrownBy(indicator::requireAvailable)
-        .isInstanceOf(ChatRequestTimeoutException.class).hasRootCause(timeout);
+        .isInstanceOf(ChatModelUnavailableException.class)
+        .hasMessageContaining("took too long").hasRootCause(timeout);
     server.verify();
   }
 

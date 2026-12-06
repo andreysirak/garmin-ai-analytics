@@ -22,9 +22,9 @@ flowchart TD
 ```
 
 Spring AI executes requested tools and sends their results back to the model.
-The service owns the request deadline and correlation ID. The model-turn advisor
-records timing and usage for each inference call. Garmin services validate
-dates and supply the server-configured profile ID to the repositories.
+Spring AI provides model and tool observations through Micrometer. Garmin
+services validate dates and supply the server-configured profile ID to the
+repositories.
 
 See the [Garmin Chat analytics reference](../garmin-chat/docs/analytics-reference.md)
 and [live Ollama smoke test](../garmin-chat/docs/testing.md#live-ollama-tool-calling).

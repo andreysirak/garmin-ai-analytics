@@ -1,8 +1,6 @@
 package com.garmin.analytics.chat.ai.model;
 
 import com.garmin.analytics.chat.ai.model.exception.ChatModelUnavailableException;
-import com.garmin.analytics.chat.execution.exception.ChatRequestInterruptedException;
-import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.util.concurrent.TimeoutException;
@@ -23,11 +21,7 @@ public final class ModelTransport {
       for (var cause = (Throwable) failure; cause != null; cause = cause.getCause()) {
         if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException
             || cause instanceof TimeoutException) {
-          throw new ChatRequestTimeoutException(failure);
-        }
-        if (cause instanceof InterruptedException) {
-          Thread.currentThread().interrupt();
-          throw new ChatRequestInterruptedException(failure);
+          throw ChatModelUnavailableException.transportTimeout(failure);
         }
       }
       throw new ChatModelUnavailableException(failure);

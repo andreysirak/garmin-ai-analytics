@@ -10,7 +10,6 @@
 | `chat.responseTokens` | 1024; answer token limit and reserved context space |
 | `chat.maxQueryDays` | 31 inclusive calendar days; rejects larger ranges before PostgreSQL |
 | `chat.modelTimeoutSeconds` | 300 seconds per Ollama HTTP call |
-| `chat.executionTimeoutSeconds` | Total backend deadline. Defaults to two model timeouts plus 60 seconds (660 seconds with default settings). |
 | `ollama.contextLength` | 8192; used by both Spring AI and Ollama |
 | `ollama.model` | `qwen2.5:1.5b-instruct-q4_K_M` |
 | `ollama.resources` | CPU request 250m / limit 2; memory request 1536Mi / limit 3Gi |
@@ -26,15 +25,13 @@ within the selected model's supported window and available memory.
 The configured Ollama model must support tool calling. Spring AI sends the seven
 Garmin tool definitions and loops over model replies that request tools. A
 direct answer uses one inference call. A question with tool calls uses at least
-two. The capability check, model turns and database reads share a single
-request deadline. Helm sets the frontend proxy timeout 30 seconds above it.
+two. The Helm frontend proxy timeout is twice the per-call model timeout plus
+90 seconds.
 
-Direct backend runs configure the HTTP read timeout with
-`OLLAMA_REQUEST_TIMEOUT` (default `300s`) and the independent application
-deadline with `GARMIN_CHAT_EXECUTION_TIMEOUT` (default `660s`). If you override
-the transport timeout, allow time for the expected turns, capability checks and SQL in
-the application deadline. Set any external proxy timeout above the application
-deadline. Timeouts return HTTP 503 with a retry hint.
+Direct backend runs configure the Ollama HTTP read timeout with
+`OLLAMA_REQUEST_TIMEOUT` (default `300s`). The HTTP connect timeout is five
+seconds and the JDBC query timeout is ten seconds. Model transport timeouts
+return HTTP 503 with a retry hint.
 
 Optional deployment overrides:
 

@@ -27,7 +27,6 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
-import java.time.Duration;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -41,13 +40,12 @@ import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.ResourceAccessException;
-import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 class GarminChatControllerIT {
 
   @Test
-  void acceptsTheExactQuestionAndReturnsAnswerAndObservedDates() throws Exception {
+  void acceptsTheExactQuestionAndReturnsAnswerAndNullDates() throws Exception {
     var summary = mock(GarminDailySummaryRepository.class);
     var steps = new MovementValue(null, BigDecimal.ZERO, null);
     when(summary.findMovementByPeriod(123L, YESTERDAY, YESTERDAY))
@@ -64,8 +62,8 @@ class GarminChatControllerIT {
             .content("{\"message\":\"  Steps yesterday?  \"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.answer").value("Garmin recorded 0 steps."))
-        .andExpect(jsonPath("$.startDate").value("2026-11-15"))
-        .andExpect(jsonPath("$.endDate").value("2026-11-15"));
+        .andExpect(jsonPath("$.startDate").value(org.hamcrest.Matchers.nullValue()))
+        .andExpect(jsonPath("$.endDate").value(org.hamcrest.Matchers.nullValue()));
   }
 
   @ParameterizedTest
@@ -110,7 +108,7 @@ class GarminChatControllerIT {
   void returns503AndRetryHintForAnIncompatibleModel() throws Exception {
     var mvc = mvc(service(mock(GarminDailySummaryRepository.class), mock(GarminSleepRepository.class),
         prompt -> { throw new AssertionError("An incompatible model must not run inference"); },
-        () -> Status.TEXT_GENERATION_UNSUPPORTED, Duration.ofSeconds(10)));
+        () -> Status.TEXT_GENERATION_UNSUPPORTED));
 
     mvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
             .content("{\"message\":\"Total steps yesterday?\"}"))
@@ -175,9 +173,7 @@ class GarminChatControllerIT {
 
   private MockMvc mvc(GarminChatService service) {
     return MockMvcBuilders.standaloneSetup(new GarminChatController(service))
-        // Match Spring Boot's ISO date serialization in this standalone MVC test.
-        .setMessageConverters(new JacksonJsonHttpMessageConverter(
-            JsonMapper.builder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)))
+        .setMessageConverters(new JacksonJsonHttpMessageConverter(JsonMapper.builder()))
         .setControllerAdvice(new ChatExceptionHandler()).build();
   }
 }

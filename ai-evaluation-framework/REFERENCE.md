@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Standalone unit tests | Dataset, arithmetic oracle, deterministic graders, review and comparison | `make chat-eval-test` |
 | Standalone adapter tests | Public HTTP request/response, simulated Ollama, capture workflow and transport bounds | `make chat-eval-test` |
-| Backend component tests | Tool definitions, date/profile validation and per-turn diagnostics | `make chat-eval-component-test` |
+| Backend component tests | Tool definitions, date/profile validation and Spring wiring | `make chat-eval-component-test` |
 | Backend AI flow integration | Controller and Spring AI tool calls with synthetic readings and fake model responses | `make chat-eval-component-test` |
 | Black-box E2E | Public chatbot HTTP on an isolated synthetic deployment | `make chat-eval-application` |
 | Model evaluation | Versioned prompt and evidence fixtures sent directly to an installed Ollama model | `make chat-eval-model` |

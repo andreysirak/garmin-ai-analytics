@@ -19,7 +19,7 @@ with dates in that dataset.
 
 The browser sends `{"message":"..."}` to `POST /api/chat`. Successful
 responses contain `answer`, `startDate`, and `endDate`. The date fields
-can be null.
+are currently null.
 
 ## Offline verification
 
@@ -42,8 +42,8 @@ PATH="/tmp/garmin-chat-checks/bin:$PATH" make chat-validate
 Maven runs unit tests with Surefire and offline integration tests with Failsafe.
 The tests use a fixed clock, synthetic readings, fake Ollama responses and
 stubbed repository or JDBC boundaries. They cover tool selection and results,
-date and profile validation, zero versus missing readings, timeouts,
-cancellation, logging, wiring and the HTTP contract.
+date and profile validation, zero versus missing readings, transport errors,
+Spring wiring and the HTTP contract.
 
 The evaluation workflow also runs `make chat-eval-test`,
 `make chat-eval-component-test`, and `make chat-eval-list`. See the
