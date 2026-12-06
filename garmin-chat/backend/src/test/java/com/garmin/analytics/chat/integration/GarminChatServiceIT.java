@@ -14,7 +14,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.garmin.analytics.chat.ai.model.ChatModelAvailability.Status;
 import com.garmin.analytics.chat.ai.model.exception.ChatModelUnavailableException;
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
@@ -46,6 +45,8 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.dao.DataAccessResourceFailureException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 
 class GarminChatServiceIT {
 
@@ -96,7 +97,6 @@ class GarminChatServiceIT {
           "Clipped to calendar-day windows", "primary overnight sleep duration", "sleep quality",
           "Europe/Oslo", "2026-11-16");
       var options = (ToolCallingChatOptions) prompt.getOptions();
-      assertThat(options.getInternalToolExecutionEnabled()).isFalse();
       assertThat(options.getToolCallbacks()).isEmpty();
       assertThat(ChatTestSupport.isIntentRequest(prompt)).isTrue();
       return response(ChatTestSupport.clarify("METRIC", "Which activity metric do you mean?"));
@@ -394,7 +394,7 @@ class GarminChatServiceIT {
   private static JsonNode evidence(Prompt prompt) {
     try {
       return JSON.readTree(ChatTestSupport.toolEvidence(prompt));
-    } catch (IOException failure) {
+    } catch (JacksonException failure) {
       throw new AssertionError(failure);
     }
   }

@@ -1,13 +1,14 @@
 package com.garmin.analytics.chat.ai.intent;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.garmin.analytics.chat.ai.intent.IntentOutput.Outcome;
 import com.garmin.analytics.chat.model.PeriodSelection.Type;
 import com.garmin.analytics.chat.model.QueryIntent.Metric;
 import java.util.List;
 import java.util.Map;
 import org.springframework.ai.converter.BeanOutputConverter;
+import org.springframework.ai.util.JacksonUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /** Describes disjoint intent shapes for native structured output. */
 public final class IntentOutputSchema {
@@ -17,8 +18,9 @@ public final class IntentOutputSchema {
   public static Map<String, Object> generate() {
     return new BeanOutputConverter<>(IntentOutput.class) {
       @Override
-      protected void postProcessSchema(JsonNode generated) {
-        var schema = (ObjectNode) generated;
+      protected String generateSchema() {
+        var mapper = JacksonUtils.getDefaultJsonMapper();
+        var schema = (ObjectNode) mapper.readTree(super.generateSchema());
         var fields = schema.remove("properties");
         constrainSelection((ObjectNode) fields.get("selection"));
         schema.remove(List.of("type", "required", "additionalProperties"));
@@ -26,6 +28,7 @@ public final class IntentOutputSchema {
         addBranch(alternatives.addObject(), fields, Outcome.CLARIFY, "target", "question");
         addBranch(alternatives.addObject(), fields, Outcome.UNSUPPORTED, "reason");
         addBranch(alternatives.addObject(), fields, Outcome.ANALYZE, "selection");
+        return mapper.writeValueAsString(schema);
       }
     }.getJsonSchemaMap();
   }

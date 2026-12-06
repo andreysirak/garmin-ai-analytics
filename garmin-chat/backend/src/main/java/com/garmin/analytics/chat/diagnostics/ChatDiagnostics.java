@@ -1,12 +1,12 @@
 package com.garmin.analytics.chat.diagnostics;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectWriter;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectWriter;
+import tools.jackson.databind.cfg.DateTimeFeature;
 
 @Component
 public class ChatDiagnostics {
@@ -17,7 +17,7 @@ public class ChatDiagnostics {
   private final ObjectWriter json;
 
   public ChatDiagnostics(ObjectMapper mapper) {
-    this.json = mapper.writer().without(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    this.json = mapper.writer().without(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS);
   }
 
   public boolean enabled() {
@@ -28,7 +28,7 @@ public class ChatDiagnostics {
     if (enabled()) {
       try {
         trace.debug("event={} data={}", event, json.writeValueAsString(value));
-      } catch (JsonProcessingException failure) {
+      } catch (JacksonException failure) {
         log.warn("diagnostic_serialization_failed event={}", event);
       }
     }

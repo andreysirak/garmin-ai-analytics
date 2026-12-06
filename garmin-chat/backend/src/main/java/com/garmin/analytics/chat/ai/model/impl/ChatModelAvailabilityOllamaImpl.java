@@ -7,9 +7,9 @@ import com.garmin.analytics.chat.execution.exception.ChatRequestInterruptedExcep
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
 import org.springframework.ai.ollama.api.OllamaApi;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.actuate.health.Health;
-import org.springframework.boot.actuate.health.HealthIndicator;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.stereotype.Component;
 
 @Component("ollamaModel")
@@ -20,7 +20,7 @@ public class ChatModelAvailabilityOllamaImpl implements ChatModelAvailability, H
   private final String modelName;
 
   public ChatModelAvailabilityOllamaImpl(
-      OllamaApi ollamaApi, @Value("${spring.ai.ollama.chat.options.model}") String modelName) {
+      OllamaApi ollamaApi, @Value("${spring.ai.ollama.chat.model}") String modelName) {
     this.ollamaApi = ollamaApi;
     this.modelName = modelName;
   }

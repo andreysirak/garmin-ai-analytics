@@ -10,7 +10,7 @@ import java.util.List;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.ai.util.json.JsonParser;
+import org.springframework.ai.util.JacksonUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
@@ -64,8 +64,9 @@ public class GarminChatPromptFactory {
 
   public Prompt analysis(String question, QueryEvidence evidence) {
     var system = systemTemplate.formatted(answerInstructions);
+    var evidenceJson = JacksonUtils.getDefaultJsonMapper().writeValueAsString(evidence);
     return new Prompt(List.of(new SystemMessage(system), new UserMessage(question),
-        new SystemMessage("Verified Garmin evidence (JSON):\n" + JsonParser.toJson(evidence))));
+        new SystemMessage("Verified Garmin evidence (JSON):\n" + evidenceJson)));
   }
 
   public Prompt evaluatedAnalysis(String question, QueryEvidence evidence,

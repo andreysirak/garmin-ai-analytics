@@ -6,8 +6,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import com.garmin.analytics.chat.ai.model.ChatModelAvailability.Status;
 import com.garmin.analytics.chat.controller.ChatExceptionHandler;
 import com.garmin.analytics.chat.controller.GarminChatController;
@@ -28,11 +26,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.ResourceAccessException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 class GarminChatControllerIT {
 
@@ -40,10 +40,10 @@ class GarminChatControllerIT {
   void acceptsTheExactQuestionAndReturnsAnswerAndResolvedDates() throws Exception {
     var mvc = mvc(query -> List.of(ChatTestSupport.result(query, "0")), prompt -> {
       try {
-        var evidence = new ObjectMapper().readTree(ChatTestSupport.toolEvidence(prompt));
+        var evidence = new JsonMapper().readTree(ChatTestSupport.toolEvidence(prompt));
         assertThat(prompt.getUserMessage().getText()).isEqualTo("  Total steps last week?  ");
         assertThat(evidence.at("/metrics/0/value").intValue()).isZero();
-      } catch (IOException failure) {
+      } catch (JacksonException failure) {
         throw new AssertionError(failure);
       }
       return ChatTestSupport.response(ChatTestSupport.verifiedExplanation(prompt));
@@ -78,10 +78,10 @@ class GarminChatControllerIT {
   void returnsSelectedDatesWhenThePeriodHasNoSummaries() throws Exception {
     var mvc = mvc(query -> List.of(ChatTestSupport.result(query, null)), prompt -> {
       try {
-        var evidence = new ObjectMapper().readTree(ChatTestSupport.toolEvidence(prompt));
+        var evidence = new JsonMapper().readTree(ChatTestSupport.toolEvidence(prompt));
         assertThat(evidence.at("/metrics/0/value").isNull()).isTrue();
         assertThat(evidence.at("/metrics/0/coverage/missingSummaryDays").intValue()).isEqualTo(7);
-      } catch (IOException failure) {
+      } catch (JacksonException failure) {
         throw new AssertionError(failure);
       }
       return ChatTestSupport.response("No Garmin daily summaries are available.");
@@ -203,9 +203,8 @@ class GarminChatControllerIT {
   private MockMvc mvc(GarminChatService service) {
     return MockMvcBuilders.standaloneSetup(new GarminChatController(service))
         // Match Spring Boot's ISO date serialization in this standalone MVC test.
-        .setMessageConverters(new MappingJackson2HttpMessageConverter(
-            Jackson2ObjectMapperBuilder.json()
-                .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build()))
+        .setMessageConverters(new JacksonJsonHttpMessageConverter(
+            JsonMapper.builder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)))
         .setControllerAdvice(new ChatExceptionHandler()).build();
   }
 }

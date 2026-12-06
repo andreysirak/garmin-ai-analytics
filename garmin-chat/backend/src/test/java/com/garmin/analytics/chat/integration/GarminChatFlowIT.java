@@ -11,9 +11,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import com.garmin.analytics.chat.controller.ChatExceptionHandler;
 import com.garmin.analytics.chat.controller.GarminChatController;
 import com.garmin.analytics.chat.model.QueryIntent.Metric;
@@ -33,7 +30,7 @@ import org.springframework.ai.ollama.api.OllamaApi;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
@@ -42,12 +39,14 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Real MVC, service, repository mapping and Spring AI; JDBC/HTTP boundaries remain offline. */
 class GarminChatFlowIT {
 
-  private final ObjectMapper json = new ObjectMapper().findAndRegisterModules()
-      .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+  private final JsonMapper json = JsonMapper.builder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build();
   private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
   private final RestClient.Builder client = RestClient.builder();
   private final MockRestServiceServer server = MockRestServiceServer.bindTo(client).build();
@@ -94,6 +93,7 @@ class GarminChatFlowIT {
         operation, ChatTestSupport.LAST_SEVEN);
     server.expect(requestTo("http://ollama:11434/api/chat")).andExpect(request -> {
       var body = json.readTree(((MockClientHttpRequest) request).getBodyAsString());
+      assertModelOptions(body);
       assertThat(body.at("/messages/1/content").asText()).isEqualTo(question);
       assertThat(body.at("/messages/0/content").asText()).contains("2026-11-16", "Europe/Oslo");
       var branches = body.at("/format/anyOf");
@@ -117,9 +117,9 @@ class GarminChatFlowIT {
         + " 1 recorded zero).\nPeriod: 2026-11-09 through 2026-11-15 (inclusive).";
     server.expect(requestTo("http://ollama:11434/api/chat")).andExpect(request -> {
       var body = json.readTree(((MockClientHttpRequest) request).getBodyAsString());
+      assertModelOptions(body);
       assertThat(body.get("messages").size()).isEqualTo(3);
       assertThat(body.at("/format").isMissingNode() || body.at("/format").isNull()).isTrue();
-      assertThat(body.at("/options/num_predict").asInt()).isEqualTo(1024);
       assertThat(body.at("/messages/1/content").asText()).isEqualTo(question);
       assertThat(body.at("/tools").size()).isZero();
       assertThat(body.at("/messages/2/role").asText()).isEqualTo("system");
@@ -170,6 +170,14 @@ class GarminChatFlowIT {
     server.verify();
   }
 
+  private static void assertModelOptions(JsonNode body) {
+    assertThat(body.at("/model").asText()).isEqualTo("synthetic-model");
+    assertThat(body.at("/options/num_ctx").asInt()).isEqualTo(8192);
+    assertThat(body.at("/options/num_predict").asInt()).isEqualTo(1024);
+    assertThat(body.at("/options/num_gpu").asInt(-1)).isZero();
+    assertThat(body.at("/options/temperature").asDouble(-1)).isZero();
+  }
+
   private static void assertRoutingBranch(JsonNode branch,
       String... fields) {
     assertThat(branch.get("additionalProperties").asBoolean()).isFalse();
@@ -178,9 +186,8 @@ class GarminChatFlowIT {
     required.set(0, "route");
     assertThat(branch.get("required")).map(field -> field.asText()).containsExactlyElementsOf(
         required);
-    var propertyNames = new ArrayList<String>();
-    branch.get("properties").fieldNames().forEachRemaining(propertyNames::add);
-    assertThat(propertyNames).containsExactlyInAnyOrderElementsOf(required);
+    assertThat(branch.get("properties").propertyNames())
+        .containsExactlyInAnyOrderElementsOf(required);
   }
 
   private String modelResponse(String content) throws Exception {
@@ -194,10 +201,11 @@ class GarminChatFlowIT {
         new ClassPathResource("sql/metric-aggregation.sql"), ChatTestSupport.PROPERTIES);
     var model = OllamaChatModel.builder().ollamaApi(OllamaApi.builder()
         .baseUrl("http://ollama:11434").restClientBuilder(client).build())
-        .defaultOptions(OllamaChatOptions.builder().model("synthetic-model").build()).build();
+        .options(OllamaChatOptions.builder().model("synthetic-model")
+            .numCtx(8192).numGPU(0).temperature(0.0).build()).build();
     var service = ChatTestSupport.service(repository, model);
     return MockMvcBuilders.standaloneSetup(new GarminChatController(service))
         .setControllerAdvice(new ChatExceptionHandler())
-        .setMessageConverters(new MappingJackson2HttpMessageConverter(json)).build();
+        .setMessageConverters(new JacksonJsonHttpMessageConverter(json.rebuild())).build();
   }
 }

@@ -21,8 +21,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.boot.autoconfigure.http.client.HttpClientProperties;
 import org.springframework.boot.http.client.JdkClientHttpRequestFactoryBuilder;
+import org.springframework.boot.http.client.autoconfigure.HttpClientsProperties;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -53,7 +53,7 @@ class ChatConfigurationIT {
       assertThat(context.getBean(GarminChatService.class))
           .isSameAs(context.getBean(GarminChatServiceImpl.class));
       assertThat(context).hasSingleBean(PromptBudget.class);
-      assertThat(context.getBean(HttpClientProperties.class).getReadTimeout())
+      assertThat(context.getBean(HttpClientsProperties.class).getReadTimeout())
           .isEqualTo(Duration.ofSeconds(300));
       assertThat(context).hasSingleBean(JdkClientHttpRequestFactoryBuilder.class);
       assertThat(context.getBean(ChatExecutionProperties.class).timeout())
@@ -66,7 +66,7 @@ class ChatConfigurationIT {
   void bindsTheConfiguredModelTimeoutToTheHttpClient() {
     runner.withPropertyValues("OLLAMA_REQUEST_TIMEOUT=420s").run(context -> {
       assertThat(context).hasNotFailed();
-      assertThat(context.getBean(HttpClientProperties.class).getReadTimeout())
+      assertThat(context.getBean(HttpClientsProperties.class).getReadTimeout())
           .isEqualTo(Duration.ofSeconds(420));
       assertThat(context.getBean(ChatExecutionProperties.class).timeout())
           .isEqualTo(Duration.ofSeconds(660));
@@ -79,7 +79,7 @@ class ChatConfigurationIT {
       assertThat(context).hasNotFailed();
       assertThat(context.getBean(ChatExecutionProperties.class).timeout())
           .isEqualTo(Duration.ofMinutes(12));
-      assertThat(context.getBean(HttpClientProperties.class).getReadTimeout())
+      assertThat(context.getBean(HttpClientsProperties.class).getReadTimeout())
           .isEqualTo(Duration.ofSeconds(300));
     });
   }
