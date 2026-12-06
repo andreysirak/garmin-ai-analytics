@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.repository.sleep;
+package com.garmin.analytics.chat.repository.sleep.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -9,7 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.garmin.analytics.chat.analytics.exception.MalformedSleepDataException;
-import com.garmin.analytics.chat.repository.GarminSleepRepository.SleepRow;
+import com.garmin.analytics.chat.repository.sleep.impl.GarminSleepRepositoryPostgresImpl.SleepRow;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.time.LocalDate;
 import java.util.List;
@@ -20,7 +20,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-class GarminSleepRepositoryTest {
+class GarminSleepRepositoryPostgresImplTest {
 
   @Test
   void bindsProfileAndDatesAndDeserializesJsonb() {
@@ -33,7 +33,7 @@ class GarminSleepRepositoryTest {
     when(query.list()).thenReturn(List.of(new SleepRow(date,
         "{\"awakeSleepSeconds\":0,\"sleepTimeSeconds\":null}")));
 
-    var records = new GarminSleepRepository(jdbc, ChatTestSupport.JSON)
+    var records = new GarminSleepRepositoryPostgresImpl(jdbc, ChatTestSupport.JSON)
         .findByPeriod(123L, date, date);
     var sql = ArgumentCaptor.forClass(String.class);
     var order = inOrder(jdbc, statement, query);
@@ -62,7 +62,7 @@ class GarminSleepRepositoryTest {
     when(jdbc.sql(anyString())).thenReturn(statement);
     when(statement.query(SleepRow.class)).thenReturn(query);
     when(query.list()).thenReturn(List.of(new SleepRow(date, payload)));
-    assertThatThrownBy(() -> new GarminSleepRepository(jdbc, ChatTestSupport.JSON)
+    assertThatThrownBy(() -> new GarminSleepRepositoryPostgresImpl(jdbc, ChatTestSupport.JSON)
         .findByPeriod(123L, date, date))
         .isInstanceOf(MalformedSleepDataException.class)
         .hasMessageContaining(date.toString());

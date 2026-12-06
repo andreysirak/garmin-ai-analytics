@@ -1,4 +1,4 @@
-package com.garmin.analytics.chat.service.sleep;
+package com.garmin.analytics.chat.service.sleep.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -19,11 +19,11 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.QueryTimeoutException;
 
-class GarminSleepServiceTest {
+class GarminSleepServiceImplTest {
 
   private static final LocalDate DATE = LocalDate.of(2026, 11, 9);
   private final GarminSleepRepository repository = mock(GarminSleepRepository.class);
-  private final GarminSleepService service = new GarminSleepService(
+  private final GarminSleepServiceImpl service = new GarminSleepServiceImpl(
       repository, ChatTestSupport.PROPERTIES, ChatTestSupport.CLOCK);
 
   @Test
@@ -59,7 +59,7 @@ class GarminSleepServiceTest {
   @Test
   void observesConfiguredTimezoneAndInclusiveLimit() {
     var clock = Clock.fixed(Instant.parse("2026-11-15T23:30:00Z"), ZoneOffset.UTC);
-    var oslo = new GarminSleepService(repository, ChatTestSupport.PROPERTIES, clock);
+    var oslo = new GarminSleepServiceImpl(repository, ChatTestSupport.PROPERTIES, clock);
     var today = LocalDate.of(2026, 11, 16);
     var start = today.minusDays(30);
     when(repository.findByPeriod(ChatTestSupport.PROPERTIES.profileId(), start, today))
