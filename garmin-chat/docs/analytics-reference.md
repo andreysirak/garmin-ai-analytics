@@ -5,6 +5,33 @@ parameterized SQL and evidence-checked explanation.
 
 [Chat overview](../README.md) · [Setup](setup.md) · [Verification](testing.md)
 
+## Sleep Java API
+
+`GarminSleepTools` reads `staging.stg_garmin_sleep` for the configured Garmin
+profile. Pass a `LocalDate` for daily detail or an inclusive `DateRange` for
+summaries, scores, stages, schedules, sleep stress, respiration or nap totals.
+The API uses the existing query-day limit and JDBC timeout.
+
+Ranges include every requested staging calendar date. A reading carries its
+availability, distinguishing an absent row, an absent property, an explicit
+JSON null and an invalid value. Measured zero contributes to summary statistics.
+Summary averages, minima and maxima use available observations separately for
+sleep duration in seconds and overall sleep score in points. The daily results
+retain the source table and Garmin record metadata.
+
+Garmin attributes sleep to its calendar date. The staging loader uses the
+processing date when Garmin supplies a JSON null date. Schedules expose the GMT
+instants and Garmin local wall-clock times as supplied in separate fields. The
+staged contract provides `napTimeSeconds` as a daily total. Individual nap
+counts and start or end times are unavailable.
+
+To invoke the Java API with the existing chat reader, grant it SELECT on the
+sleep staging table after Airflow creates the table:
+
+```sql
+GRANT SELECT ON TABLE staging.stg_garmin_sleep TO garmin_chat_reader;
+```
+
 ## Analytics selection contract
 
 The model proposes metric, calculation and period fields. Java validates them

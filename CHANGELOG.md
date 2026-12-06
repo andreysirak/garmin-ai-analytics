@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the profile-scoped Garmin Sleep Java API (#103) for daily readings and
+  period summaries with explicit measurement availability and coverage.
+
 - Add a versioned AI evaluation suite (#74): synthetic cases, production Java
   prompt/validator bridge, opt-in Ollama and application HTTP capture, hash-bound
   review and baseline comparison, with offline contract checks in CI. No changes
