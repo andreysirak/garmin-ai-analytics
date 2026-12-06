@@ -13,11 +13,11 @@ import com.garmin.analytics.chat.model.sleep.SleepSource;
 import com.garmin.analytics.chat.model.sleep.SleepStagesResult.Stages;
 import com.garmin.analytics.chat.repository.SleepAnalyticsRepository.SleepRow;
 import java.math.BigDecimal;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
@@ -46,23 +46,32 @@ class SleepPayloadMapper {
       return new Readings(null);
     }
 
-    JsonNode root = null;
+    if (row.projectedJson() == null) {
+      throw new MalformedSleepDataException(row.calendarDate(), "JSON projection is absent.");
+    }
+    JsonNode root;
     try {
-      if (row.projectedJson() != null) {
-        root = reader.readTree(row.projectedJson());
-      }
+      root = reader.readTree(row.projectedJson());
     } catch (JacksonException failure) {
-      throw new MalformedSleepDataException(failure);
+      throw new MalformedSleepDataException(row.calendarDate(), "JSON projection is unreadable.",
+          failure);
     }
     if (root == null || !root.isObject()) {
-      throw new MalformedSleepDataException(null);
+      throw new MalformedSleepDataException(row.calendarDate(), "Expected a JSON object.");
     }
     return new Readings(root);
   }
 
   static final class Readings {
 
+    // Use the same four-digit calendar range as the analytics API.
+    private static final long MIN_EPOCH_MILLIS = Instant.parse("0001-01-01T00:00:00Z")
+        .toEpochMilli();
+    private static final long MAX_EPOCH_MILLIS = Instant.parse("9999-12-31T23:59:59.999Z")
+        .toEpochMilli();
+
     private final JsonNode root;
+    // Each Readings is used for one row within one operation. Track only fields that it reads.
     private final Map<String, SleepFieldIssue> issues = new HashMap<>();
 
     private Readings(JsonNode root) {
@@ -187,7 +196,12 @@ class SleepPayloadMapper {
         }
       }
 
-      T value = convert.apply(node);
+      T value;
+      try {
+        value = convert.apply(node);
+      } catch (DateTimeException invalidDateOrTime) {
+        value = null;
+      }
       if (value == null) {
         issues.put(resultField, INVALID_VALUE);
       }
@@ -203,14 +217,7 @@ class SleepPayloadMapper {
     }
 
     private static LocalDate calendarDate(JsonNode node) {
-      if (!node.isString()) {
-        return null;
-      }
-      try {
-        return LocalDate.parse(node.asString());
-      } catch (DateTimeParseException invalidDate) {
-        return null;
-      }
+      return node.isString() ? LocalDate.parse(node.asString()) : null;
     }
 
     private static BigDecimal nonnegativeDecimal(JsonNode node) {
@@ -222,7 +229,7 @@ class SleepPayloadMapper {
     }
 
     private static Instant instant(JsonNode node) {
-      Long millis = integer(node, Long.MIN_VALUE, Long.MAX_VALUE);
+      Long millis = integer(node, MIN_EPOCH_MILLIS, MAX_EPOCH_MILLIS);
       return millis == null ? null : Instant.ofEpochMilli(millis);
     }
 

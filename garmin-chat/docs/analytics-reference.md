@@ -26,13 +26,21 @@ Summaries return coverage counts with averages, minima, and maxima based on
 valid observations, separately for sleep duration in seconds and overall
 sleep score in points. When no valid readings exist, the corresponding
 statistics are null. Invalid date inputs raise `InvalidAnalyticsRequest`.
-Unreadable JSON projections raise `MalformedSleepDataException`. Database
-errors and query timeouts retain their Spring exception types.
+Unreadable JSON projections raise `MalformedSleepDataException` with the staging
+date and the kind of parsing or shape problem. Database errors and query
+timeouts retain their Spring exception types.
+
+For a range, `expectedDays = recordedDays + missingRecordDays`. For each summary
+metric, `recordedDays = availableDays + missingPropertyDays + jsonNullDays +
+invalidValueDays`. A missing row contributes only to `missingRecordDays`, and
+`zeroDays` is a subset of `availableDays`. The two metrics can have different
+availability counts over the same set of recorded days.
 
 Garmin attributes sleep to its calendar date. The staging loader uses the
 processing date when Garmin supplies a JSON null date. Schedules expose the GMT
-instants and Garmin local wall-clock times as supplied in separate fields. The
-staged contract provides `napTimeSeconds` as a daily total. Individual nap
+instants and Garmin local wall-clock times as supplied in separate fields.
+Timestamp readings use epoch milliseconds and must resolve to years 0001–9999.
+The staged contract provides `napTimeSeconds` as a daily total. Individual nap
 counts and start or end times are unavailable.
 
 To invoke the Java API with the existing chat reader, grant it SELECT on the
