@@ -58,6 +58,26 @@ class GarminChatFlowIT {
     verifyNoInteractions(summary, sleep);
   }
 
+  @Test
+  void passesLanguageDateAndSleepSummaryInstructionsToTheModel() {
+    var chat = service(summary, sleep, request -> {
+      String instructions = request.getSystemMessage().getText();
+      assertThat(instructions)
+          .contains("2026-11-16", "Europe/Oslo", "31",
+              "Answer in the language of the user's latest question",
+              "последнюю неделю", "seven completed calendar days ending yesterday",
+              "convert recorded seconds to hours and minutes",
+              "Never say \"not recorded\" for a date that has a sleep record",
+              "Do not infer that a night was \"good\" or \"poor\"");
+      assertThat(request.getUserMessage().getText()).isEqualTo("Как я спал последнюю неделю?");
+      return response("Для ответа мне нужны данные Garmin.");
+    });
+
+    assertThat(chat.answer("Как я спал последнюю неделю?").answer())
+        .isEqualTo("Для ответа мне нужны данные Garmin.");
+    verifyNoInteractions(summary, sleep);
+  }
+
   @ParameterizedTest
   @CsvSource({"true, You took zero steps.", "false, No steps were recorded for that date."})
   void distinguishesZeroFromNoRecords(boolean hasRecord, String answer) {
