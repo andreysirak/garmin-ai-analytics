@@ -7,6 +7,7 @@ CREATE ROLE garmin_chat_reader LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATERO
 GRANT CONNECT ON DATABASE garmin_analytics TO garmin_chat_reader;
 GRANT USAGE ON SCHEMA staging TO garmin_chat_reader;
 GRANT SELECT ON TABLE staging.stg_garmin_daily_summary TO garmin_chat_reader;
+GRANT SELECT ON TABLE staging.stg_garmin_daily_summary_v2 TO garmin_chat_reader;
 ALTER ROLE garmin_chat_reader SET default_transaction_read_only = on;
 COMMIT;
 -- Set the password using psql's interactive \password, never in this file.
