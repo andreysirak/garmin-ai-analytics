@@ -37,6 +37,7 @@ def task(archive):
         task_id="load_test",
         processing_date="{{ ds }}", json_file="{{ params.json_file }}",
         postgres_conn_id="synthetic_loader",
+        schema_name="test_staging", table_name="summary",
         do_xcom_push=True,
     )
 

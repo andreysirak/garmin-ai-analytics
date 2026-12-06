@@ -122,6 +122,7 @@ def test_base_requires_sql_resource_constructor_argument():
         JsonArchiveLoadOperator(
             task_id="unconfigured", processing_date="2026-11-09",
             json_file="/tmp/response.json", postgres_conn_id="test",
+            schema_name="test_staging", table_name="synthetic",
         )
 
 
@@ -133,6 +134,7 @@ def test_generic_operator_delegates_parameters_and_loads_subclass_sql(archive, c
     task = TestLoadOperator(
         task_id="custom_load", processing_date="{{ ds }}",
         json_file=str(archive), postgres_conn_id="custom_postgres",
+        schema_name="test_staging", table_name="synthetic",
         sql_resource="sql/synthetic.sql",
     )
     assert isinstance(task, BaseOperator)
@@ -157,6 +159,7 @@ def test_subclass_must_implement_payload_validation(archive, context):
     task = JsonArchiveLoadOperator(
         task_id="incomplete", processing_date="2026-11-09",
         json_file=str(archive), postgres_conn_id="test",
+        schema_name="test_staging", table_name="summary",
         sql_resource="sql/daily_summary_upsert.sql",
     )
     with patch.object(loader_module, "PostgresHook") as hook, \

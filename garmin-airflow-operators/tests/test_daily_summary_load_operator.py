@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 from airflow.exceptions import AirflowException
 
-from garmin_airflow_operators import GarminDailySummaryLoadOperator, JsonArchiveLoadOperator
+from garmin_airflow_operators import JsonArchiveLoadOperator
 from garmin_airflow_operators import json_archive_load_operator as loader_module
 
 
@@ -70,10 +70,7 @@ def test_daily_summary_loads_dag_filename_and_packaged_upsert(
     hook.assert_called_once_with(postgres_conn_id="synthetic_loader", log_sql=False)
     hook.return_value.run.assert_called_once()
     call = hook.return_value.run.call_args.kwargs
-    assert call["sql"] == resources.files("garmin_airflow_operators").joinpath(
-        "sql/daily_summary_upsert.sql"
-    ).read_text(encoding="utf-8")
-    assert "INSERT INTO staging.stg_garmin_daily_summary" in call["sql"]
+    assert 'INSERT INTO "test_staging"."summary"' in call["sql"]
     assert "(user_profile_id, calendar_date, payload)" in call["sql"]
     assert "ON CONFLICT (user_profile_id, calendar_date)" in call["sql"]
     assert "DO UPDATE SET payload = EXCLUDED.payload" in call["sql"]
@@ -141,9 +138,7 @@ def test_sql_is_declared_as_package_data(task):
     ).is_file()
 
 
-def test_subclass_passes_sql_resource_through_its_constructor(task):
+def test_subclass_passes_staging_configuration_through_its_constructor(task):
     assert task.sql_resource == "sql/daily_summary_upsert.sql"
-    assert "sql_resource" not in GarminDailySummaryLoadOperator.__dict__
-    assert not hasattr(task, "archive_root")
-    assert not hasattr(task, "schema")
-    assert not hasattr(task, "table")
+    assert task.schema_name == "test_staging"
+    assert task.table_name == "summary"

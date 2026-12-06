@@ -1,4 +1,4 @@
-INSERT INTO staging.stg_garmin_daily_summary_v2 AS target
+INSERT INTO {qualified_table} AS target
     (user_profile_id, calendar_date, payload, source_archive)
 SELECT (record.payload ->> 'userProfilePk')::bigint,
        (record.payload ->> 'calendarDate')::date,

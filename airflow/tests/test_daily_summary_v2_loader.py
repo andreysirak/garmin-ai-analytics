@@ -15,6 +15,7 @@ def run_load():
             return GarminDailySummaryV2LoadOperator(
                 task_id="load_v2", json_file=str(archive), processing_date=date,
                 postgres_conn_id="garmin_analytics_loader",
+                schema_name="TestStaging", table_name="select",
             ).execute({})
 
         yield run, hook
@@ -40,7 +41,7 @@ def test_v2_binds_the_original_response(
     arguments = hook.return_value.run.call_args.kwargs
     assert arguments["parameters"] == (str(archive), original.decode("utf-8"))
     assert arguments["autocommit"] is False
-    assert "INSERT INTO staging.stg_garmin_daily_summary_v2" in arguments["sql"]
+    assert 'INSERT INTO "TestStaging"."select" AS target' in arguments["sql"]
     assert archive.read_bytes() == original
 
 

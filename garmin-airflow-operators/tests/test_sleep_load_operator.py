@@ -20,6 +20,7 @@ def sleep_task(tmp_path):
         processing_date="2026-11-09",
         json_file=str(tmp_path / "sleep/2026-11-09.json"),
         postgres_conn_id="synthetic_loader",
+        schema_name="test_staging", table_name="sleep",
     )
 
 
@@ -87,7 +88,7 @@ def test_sleep_binds_original_json_and_uses_packaged_upsert(sleep_task):
     run = hook.return_value.run
     run.assert_called_once()
     call = run.call_args.kwargs
-    assert "INSERT INTO staging.stg_garmin_sleep" in call["sql"]
+    assert 'INSERT INTO "test_staging"."sleep"' in call["sql"]
     assert "ON CONFLICT (user_profile_id, calendar_date)" in call["sql"]
     assert "DO UPDATE SET payload = EXCLUDED.payload" in call["sql"]
     assert call["sql"].count("%s") == 3

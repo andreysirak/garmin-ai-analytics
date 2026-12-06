@@ -11,6 +11,7 @@ from airflow.providers.common.sql.operators.sql import BaseHook
 from airflow.providers.postgres.hooks.postgres import USE_PSYCOPG3, PostgresHook
 from airflow.sdk import Connection
 from psycopg2 import sql
+from psycopg2.errors import CheckViolation, NotNullViolation, UniqueViolation
 
 if USE_PSYCOPG3:
     from psycopg.errors import InsufficientPrivilege, RaiseException
@@ -45,7 +46,7 @@ def summary_v2_staging(postgres, parsed_dag):
 
     def ensure():
         task = deepcopy(parsed_dag.get_task("ensure_daily_summary_v2_staging"))
-        context = {"task": task}
+        context = {"params": dict(task.params)}
         task.render_template_fields(context, jinja_env=jinja_env)
         task.execute(context)
 
@@ -113,14 +114,26 @@ def test_v2_staging_constraints_and_permissions(summary_v2_staging):
         hook.run("SET ROLE garmin_owner")
 
 
-def test_v2_setup_refuses_an_incompatible_table(summary_v2_staging):
+@pytest.mark.parametrize("payload, source_archive, error", [
+    ("{}", "duplicate.json", UniqueViolation),
+    ("[]", "invalid.json", CheckViolation),
+    ("{}", None, NotNullViolation),
+])
+def test_v2_database_enforces_constraints(summary_v2_staging, payload, source_archive, error):
     admin, ensure, _ = summary_v2_staging
     ensure()
     with admin.cursor() as cursor:
-        cursor.execute("ALTER TABLE staging.stg_garmin_daily_summary_v2 DROP COLUMN source_archive")
-    admin.commit()
-    with pytest.raises(RaiseException, match="Schema migration required.*columns"):
-        ensure()
+        cursor.execute(
+            "INSERT INTO staging.stg_garmin_daily_summary_v2 "
+            "VALUES (12, '2026-11-09', '{}', 'original.json')"
+        )
+        profile_id = 12 if error is UniqueViolation else 13
+        with pytest.raises(error):
+            cursor.execute(
+                "INSERT INTO staging.stg_garmin_daily_summary_v2 "
+                "VALUES (%s, '2026-11-09', %s::jsonb, %s)",
+                (profile_id, payload, source_archive),
+            )
 
 
 def test_v2_loads_all_records_and_replays_corrections(

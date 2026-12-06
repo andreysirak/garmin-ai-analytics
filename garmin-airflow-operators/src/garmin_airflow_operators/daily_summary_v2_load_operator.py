@@ -23,12 +23,16 @@ class GarminDailySummaryV2LoadOperator(JsonArchiveLoadOperator):
         json_file: str | XComArg,
         processing_date: str,
         postgres_conn_id: str,
+        schema_name: str,
+        table_name: str,
         **kwargs: object,
     ) -> None:
         super().__init__(
             json_file=json_file,
             processing_date=processing_date,
             postgres_conn_id=postgres_conn_id,
+            schema_name=schema_name,
+            table_name=table_name,
             sql_resource="sql/daily_summary_v2_upsert.sql",
             **kwargs,
         )

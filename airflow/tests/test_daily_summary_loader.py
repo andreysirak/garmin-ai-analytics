@@ -2,9 +2,12 @@
 
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import ANY, MagicMock, call
+from unittest.mock import ANY, MagicMock, call, patch
 
 import pytest
+from airflow.exceptions import ParamValidationError
+from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
+from airflow.sdk.definitions.param import process_params
 from garmin_airflow_operators import (
     GarminDailySummaryV2LoadOperator,
     GarminSleepLoadOperator,
@@ -24,6 +27,9 @@ def test_loader_configuration_and_dependencies(dag, source, operator):
     assert task.json_file.operator is ingestion
     assert task.json_file.key == OUTPUT_JSON_FILE_XCOM_KEY
     assert task.postgres_conn_id == "garmin_analytics_loader"
+    setup = dag.get_task(f"ensure_{source}_staging")
+    assert setup.params["schema_name"] == task.schema_name == "staging"
+    assert setup.params["table_name"] == task.table_name == f"stg_garmin_{source}"
     upstream = {f"ensure_{source}_staging", ingestion.task_id, f"check_{source}_data"}
     assert task.upstream_task_ids == upstream
     assert task.trigger_rule == "all_success"
@@ -72,29 +78,15 @@ def test_loader_and_ingestion_render_same_processing_date(
     ]
 
 
-def test_loader_has_only_file_date_and_connection_configuration(dag):
-    setup = dag.get_task("ensure_daily_summary_v2_staging")
-    loader = dag.get_task("load_daily_summary_v2_staging")
-    assert loader.sql_resource == "sql/daily_summary_v2_upsert.sql"
-    assert not hasattr(loader, "archive_root")
-    assert not hasattr(loader, "schema")
-    assert not hasattr(loader, "table")
-    assert "schema" not in setup.params and "table" not in setup.params
-    assert not dag.user_defined_filters
-    assert setup.conn_id == "garmin_analytics_schema"
-    assert loader.postgres_conn_id == "garmin_analytics_loader"
-
-
-def test_setup_hands_fixed_table_sql_to_mocked_hook(dag):
-    from unittest.mock import patch
-
-    setup = dag.get_task("ensure_daily_summary_v2_staging")
-    context = {"params": {"schema": "ignored", "table": "ignored"}}
+def test_setup_hands_configured_table_sql_to_mocked_hook(dag):
+    setup = SQLExecuteQueryOperator(
+        task_id="ensure_custom", conn_id="garmin_analytics_schema",
+        sql="sql/ensure_daily_summary_v2_staging.sql", split_statements=False,
+        params={"schema_name": "TestStaging", "table_name": "select"}, do_xcom_push=False,
+    )
+    context = {"params": dict(setup.params)}
     setup.render_template_fields(context, jinja_env=dag.get_template_env())
-    target = "staging.stg_garmin_daily_summary_v2"
-    assert f"CREATE TABLE IF NOT EXISTS {target}" in setup.sql
-    assert f"LOCK TABLE {target} IN ACCESS SHARE MODE" in setup.sql
-    assert f"'{target}'::regclass" in setup.sql
+    assert 'CREATE TABLE IF NOT EXISTS "TestStaging"."select"' in " ".join(setup.sql.split())
     assert "SET LOCAL ROLE garmin_owner" in setup.sql
     assert "{{" not in setup.sql
     with patch.object(setup, "get_db_hook") as hook:
@@ -103,3 +95,36 @@ def test_setup_hands_fixed_table_sql_to_mocked_hook(dag):
         sql=setup.sql, autocommit=False, parameters=None, handler=None,
         return_last=True, split_statements=False,
     )
+
+
+INVALID_IDENTIFIERS = ["", "other.table", 'name"; DROP TABLE x; --', "x" * 64]
+
+
+@pytest.mark.parametrize("parameter", ["schema_name", "table_name"])
+@pytest.mark.parametrize("invalid", INVALID_IDENTIFIERS)
+def test_setup_template_rejects_invalid_identifiers(dag, parameter, invalid):
+    setup = dag.get_task("ensure_daily_summary_v2_staging")
+    params = dict(setup.params)
+    params[parameter] = invalid
+    with pytest.raises(ValueError, match=parameter):
+        setup.render_template_fields({"params": params}, jinja_env=dag.get_template_env())
+
+
+@pytest.mark.parametrize("parameter", ["schema_name", "table_name"])
+@pytest.mark.parametrize("invalid", INVALID_IDENTIFIERS)
+def test_loader_rejects_invalid_identifiers(parameter, invalid):
+    target = {"schema_name": "staging", "table_name": "summary"}
+    target[parameter] = invalid
+    with pytest.raises(ValueError, match=parameter):
+        GarminDailySummaryV2LoadOperator(
+            task_id="staging_test", json_file="/tmp/response.json", processing_date="2026-11-09",
+            postgres_conn_id="garmin_analytics_loader", **target,
+        )
+
+
+@pytest.mark.parametrize("parameter", ["schema_name", "table_name"])
+def test_manual_run_cannot_override_setup_target(dag, monkeypatch, parameter):
+    monkeypatch.setenv("AIRFLOW__CORE__DAG_RUN_CONF_OVERRIDES_PARAMS", "True")
+    setup = dag.get_task("ensure_sleep_staging")
+    with pytest.raises(ParamValidationError, match=parameter):
+        process_params(dag, setup, {parameter: "different_target"}, suppress_exception=False)

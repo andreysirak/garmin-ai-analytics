@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from importlib import resources
 from pathlib import Path
@@ -10,6 +11,13 @@ from pathlib import Path
 from airflow.exceptions import AirflowException
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from airflow.sdk import BaseOperator, Context, XComArg
+
+
+def quote_identifier(value: str, parameter: str) -> str:
+    """Quote a configured PostgreSQL identifier after validating its characters and length."""
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", value):
+        raise ValueError(f"{parameter} must be a PostgreSQL identifier of up to 63 ASCII characters")
+    return f'"{value}"'
 
 
 def parse_calendar_date(value: object, field: str) -> date:
@@ -61,7 +69,8 @@ class JsonArchiveLoadOperator(BaseOperator):
     """Load a completed source archive using subclass validation and packaged SQL.
 
     Callers supply a SQL resource and subclasses implement ``prepare_parameters``.
-    SQL paths are relative to ``sql_package``.
+    SQL paths are relative to ``sql_package``. In SQL resources,
+    ``{qualified_table}`` expands to the quoted schema and table identifiers.
     """
 
     template_fields = ("json_file", "processing_date")
@@ -73,12 +82,19 @@ class JsonArchiveLoadOperator(BaseOperator):
         json_file: str | XComArg,
         processing_date: str,
         postgres_conn_id: str,
+        schema_name: str,
+        table_name: str,
         sql_resource: str,
         **kwargs: object,
     ) -> None:
         self.json_file = json_file
         self.processing_date = processing_date
         self.postgres_conn_id = postgres_conn_id
+        self.schema_name = schema_name
+        self.table_name = table_name
+        schema = quote_identifier(schema_name, "schema_name")
+        table = quote_identifier(table_name, "table_name")
+        self.qualified_table = f"{schema}.{table}"
         self.sql_resource = sql_resource
         kwargs["do_xcom_push"] = False
         super().__init__(**kwargs)
@@ -95,7 +111,7 @@ class JsonArchiveLoadOperator(BaseOperator):
         except (OSError, UnicodeError, ModuleNotFoundError):
             raise AirflowException(f"Cannot read packaged SQL resource: {self.sql_resource}") from None
         PostgresHook(postgres_conn_id=self.postgres_conn_id, log_sql=False).run(
-            sql=sql,
+            sql=sql.replace("{qualified_table}", self.qualified_table),
             parameters=parameters,
             autocommit=False,
         )

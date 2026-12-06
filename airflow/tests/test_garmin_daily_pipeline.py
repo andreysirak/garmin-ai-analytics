@@ -93,15 +93,15 @@ def test_authentication_gates_independent_tasks_and_retries(dag):
 @pytest.mark.parametrize("source", ["daily_summary_v2", "sleep"])
 def test_staging_setup_is_an_independent_transactional_sql_task(dag, source):
     task = dag.get_task(f"ensure_{source}_staging")
-    assert isinstance(task, SQLExecuteQueryOperator)
+    assert type(task) is SQLExecuteQueryOperator
     assert task.conn_id == "garmin_analytics_schema"
     assert task.autocommit is False
     assert task.split_statements is False
     assert task.do_xcom_push is False
     assert not task.upstream_task_ids
     assert task.downstream_task_ids == {f"load_{source}_staging"}
-    task.render_template_fields({"task": task}, jinja_env=dag.get_template_env())
-    assert f"CREATE TABLE IF NOT EXISTS staging.stg_garmin_{source}" in task.sql
+    task.render_template_fields({"params": dict(task.params)}, jinja_env=dag.get_template_env())
+    assert f'CREATE TABLE IF NOT EXISTS "staging"."stg_garmin_{source}"' in " ".join(task.sql.split())
     assert "SET LOCAL ROLE garmin_owner" in task.sql
 
 

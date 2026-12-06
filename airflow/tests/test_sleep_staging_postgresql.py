@@ -3,22 +3,24 @@
 import json
 import os
 from copy import deepcopy
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from airflow.dag_processing.dagbag import DagBag
 from airflow.exceptions import AirflowException
 from airflow.providers.common.sql.operators.sql import BaseHook
 from airflow.providers.postgres.hooks.postgres import USE_PSYCOPG3, PostgresHook
 from airflow.sdk import Connection
 from psycopg2 import sql
+from psycopg2.errors import CheckViolation, UniqueViolation
 
 if USE_PSYCOPG3:
     from psycopg.errors import (
         DatatypeMismatch,
         InsufficientPrivilege,
         NotNullViolation,
-        RaiseException,
         UntranslatableCharacter,
     )
 else:
@@ -26,7 +28,6 @@ else:
         DatatypeMismatch,
         InsufficientPrivilege,
         NotNullViolation,
-        RaiseException,
         UntranslatableCharacter,
     )
 
@@ -51,7 +52,22 @@ def sleep_payload():
 
 
 @pytest.fixture
-def sleep_staging(postgres, dag):
+def sleep_staging(postgres, dag, request, tmp_path):
+    if renamed_table := getattr(request, "param", None):
+        dag_source = Path(dag.fileloc)
+        source = dag_source.read_text(encoding="utf-8")
+        alternate_dag = tmp_path / dag_source.name
+        alternate_dag.write_text(
+            source.replace('SLEEP_TABLE = "stg_garmin_sleep"', f'SLEEP_TABLE = "{renamed_table}"'),
+            encoding="utf-8",
+        )
+        (tmp_path / "sql").symlink_to(dag_source.parent / "sql", target_is_directory=True)
+        dag_bag = DagBag(dag_folder=str(alternate_dag))
+        assert not dag_bag.import_errors
+        dag = dag_bag.dags[dag.dag_id]
+
+    setup = dag.get_task("ensure_sleep_staging")
+    target = sql.Identifier(setup.params["schema_name"], setup.params["table_name"])
     admin, password = postgres
     with admin.cursor() as cursor:
         cursor.execute(sql.SQL("ALTER ROLE garmin_loader PASSWORD {}").format(sql.Literal(password)))
@@ -70,8 +86,8 @@ def sleep_staging(postgres, dag):
     }
 
     def ensure():
-        task = deepcopy(dag.get_task("ensure_sleep_staging"))
-        context = {"task": task}
+        task = deepcopy(setup)
+        context = {"params": dict(task.params)}
         task.render_template_fields(context, jinja_env=dag.get_template_env())
         task.execute(context)
 
@@ -94,7 +110,7 @@ def sleep_staging(postgres, dag):
     finally:
         admin.rollback()
         with admin.cursor() as cursor:
-            cursor.execute("DROP TABLE IF EXISTS staging.stg_garmin_sleep")
+            cursor.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(target))
         admin.commit()
 
 
@@ -108,11 +124,13 @@ def write_sleep_archive(tmp_path, payload, attempt=1):
     return archive
 
 
-def sleep_rows(admin):
+def sleep_rows(admin, table="stg_garmin_sleep"):
     with admin.cursor() as cursor:
         cursor.execute(
-            "SELECT user_profile_id, calendar_date::text, payload "
-            "FROM staging.stg_garmin_sleep ORDER BY user_profile_id, calendar_date"
+            sql.SQL("SELECT user_profile_id, calendar_date::text, payload "
+                    "FROM {} ORDER BY user_profile_id, calendar_date").format(
+                sql.Identifier("staging", table)
+            )
         )
         return cursor.fetchall()
 
@@ -149,14 +167,30 @@ def test_sleep_staging_constraints_and_permissions(sleep_staging):
         hook.run("ALTER TABLE staging.stg_garmin_sleep ADD COLUMN forbidden integer")
 
 
-def test_sleep_setup_refuses_incompatible_schema(sleep_staging):
+@pytest.mark.parametrize("profile_id, payload, error", [(12, "{}", UniqueViolation),
+                                                        (13, "[]", CheckViolation)])
+def test_sleep_database_enforces_constraints(sleep_staging, profile_id, payload, error):
     admin, ensure, _ = sleep_staging
     ensure()
     with admin.cursor() as cursor:
-        cursor.execute("ALTER TABLE staging.stg_garmin_sleep DROP CONSTRAINT stg_garmin_sleep_pkey")
-    admin.commit()
-    with pytest.raises(RaiseException, match="Schema migration required.*constraints"):
-        ensure()
+        cursor.execute("INSERT INTO staging.stg_garmin_sleep VALUES (12, '2026-11-09', '{}')")
+        with pytest.raises(error):
+            cursor.execute(
+                "INSERT INTO staging.stg_garmin_sleep VALUES (%s, '2026-11-09', %s::jsonb)",
+                (profile_id, payload),
+            )
+
+
+@pytest.mark.parametrize("sleep_staging", ["select"], indirect=True)
+def test_sleep_setup_and_load_follow_renamed_dag_table(sleep_staging, tmp_path, sleep_payload):
+    admin, ensure, load = sleep_staging
+    archive = write_sleep_archive(tmp_path, sleep_payload)
+    ensure()
+    load(archive)
+    assert sleep_rows(admin, table="select") == [(12, "2026-11-09", sleep_payload)]
+    with admin.cursor() as cursor:
+        cursor.execute("SELECT to_regclass('staging.stg_garmin_sleep')")
+        assert cursor.fetchone() == (None,)
 
 
 def test_sleep_load_replays_and_replaces_the_full_payload(sleep_staging, tmp_path, sleep_payload):
