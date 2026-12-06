@@ -1,5 +1,7 @@
 # Changelog
 
+- Added Garmin Daily Summary v2 retrieval tool for original daily-summary JSONB, independent of existing chat analytics v1 and sleep tools.
+
 ## Unreleased
 
 - Add a profile-scoped Garmin Sleep retrieval tool returning recorded JSONB measurements through JdbcClient and Jackson; summaries and analytics follow separately.

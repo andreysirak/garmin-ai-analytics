@@ -33,6 +33,20 @@ sleep staging table after Airflow creates the table:
 GRANT SELECT ON TABLE staging.stg_garmin_sleep TO garmin_chat_reader;
 ```
 
+## Daily Summary retrieval v2
+
+`GarminDailySummaryTools.get_daily_summary_data(startDate, endDate)` retrieves selected typed readings from recorded JSONB payloads from `staging.stg_garmin_daily_summary` through a
+profile-scoped `JdbcClient` query. The tool returns the staging calendar date
+and a typed payload containing totalSteps, restingHeartRate, activeKilocalories
+and sleepingSeconds, preserving missing, null and zero readings. Unknown Garmin
+fields are ignored. It uses the configured inclusive query-day limit.
+
+`GarminDailySummaryService` and `GarminDailySummaryRepository` are separate
+interfaces with Spring-managed implementations. This new tool is independent
+of the Sleep retrieval tool and the existing v1 chat analytics workflow.
+It is not wired into the v1 chain; no aggregations or LLM orchestration are
+introduced here.
+
 ## Analytics selection contract
 
 The model proposes metric, calculation and period fields. Java validates them
