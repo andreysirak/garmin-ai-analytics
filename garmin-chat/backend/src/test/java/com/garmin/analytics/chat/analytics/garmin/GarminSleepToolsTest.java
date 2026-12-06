@@ -4,11 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.garmin.analytics.chat.model.sleep.GarminSleepPayload;
 import com.garmin.analytics.chat.model.sleep.SleepNapsResult;
 import com.garmin.analytics.chat.model.sleep.SleepScheduleResult;
 import com.garmin.analytics.chat.model.sleep.SleepSummaryResult;
 import com.garmin.analytics.chat.repository.SleepAnalyticsRepository;
-import com.garmin.analytics.chat.repository.SleepAnalyticsRepository.SleepRow;
 import com.garmin.analytics.chat.support.ChatTestSupport;
 import java.time.LocalDate;
 import java.util.Arrays;
@@ -26,8 +26,7 @@ class GarminSleepToolsTest {
 
   private final SleepAnalyticsRepository repository = mock(SleepAnalyticsRepository.class);
   private final GarminSleepTools tools = new GarminSleepTools(new SleepAnalyticsService(
-      repository, ChatTestSupport.PROPERTIES, ChatTestSupport.CLOCK,
-      ChatTestSupport.JSON));
+      repository, ChatTestSupport.PROPERTIES, ChatTestSupport.CLOCK));
   private final DefaultToolCallResultConverter converter = new DefaultToolCallResultConverter();
 
   @Test
@@ -48,7 +47,9 @@ class GarminSleepToolsTest {
     assertThat(definitions).extracting(definition -> definition.name())
         .containsExactlyInAnyOrderElementsOf(byName.keySet());
     for (var definition : definitions) {
-      assertThat(definition.description()).contains(byName.get(definition.name()), "YYYY-MM-DD");
+      assertThat(definition.description()).contains(byName.get(definition.name()), "YYYY-MM-DD",
+          "configured profile", "Zero is a recorded value", "recorded=false",
+          "Never estimate or substitute missing values", "reported coverage");
       var schema = ChatTestSupport.JSON.readTree(definition.inputSchema());
       var required = schema.path("required");
       List<String> inputs = definition.name().equals("get_sleep_by_date")
@@ -67,11 +68,11 @@ class GarminSleepToolsTest {
   @Test
   void serializesOnlyRelevantFieldsAndKeepsZeroSeparateFromUnavailableData() {
     var end = DATE.plusDays(2);
-    when(repository.findByPeriod(PROFILE, DATE, end)).thenReturn(List.of(
-        new SleepRow(DATE, """
+    when(repository.findByPeriod(PROFILE, DATE, end)).thenReturn(Map.of(
+        DATE, payload( """
             {"napTimeSeconds":0,"id":100,"calendarDate":"2026-11-09","sleepFromDevice":true}
             """),
-        new SleepRow(DATE.plusDays(1), """
+        DATE.plusDays(1), payload( """
             {"napTimeSeconds":null,"id":101,"calendarDate":"2026-11-10","sleepFromDevice":false}
             """)));
 
@@ -83,19 +84,19 @@ class GarminSleepToolsTest {
     assertThat(days.size()).isEqualTo(3);
     assertThat(days.get(0).path("totalNapSeconds").isIntegralNumber()).isTrue();
     assertThat(days.get(0).path("totalNapSeconds").asLong()).isZero();
-    assertThat(days.get(0).has("unavailableFields")).isFalse();
+    assertThat(days.get(0).path("recorded").asBoolean()).isTrue();
     assertThat(days.get(1).has("totalNapSeconds")).isFalse();
-    assertThat(days.get(1).path("unavailableFields").path("totalNapSeconds").asString())
-        .isEqualTo("JSON_NULL");
-    assertThat(days.get(2).path("source").isNull()).isTrue();
+    assertThat(days.get(1).path("recorded").asBoolean()).isTrue();
+    assertThat(days.get(2).path("recorded").isBoolean()).isTrue();
+    assertThat(days.get(2).path("recorded").asBoolean()).isFalse();
     assertThat(days.get(2).size()).isEqualTo(2);
-    assertThat(result.toString()).doesNotContain("profileId", "measurements", "payload");
+    assertThat(result.toString()).doesNotContain("profileId", "sourceTable", "unavailableFields", "payload");
   }
 
   @Test
   void serializesUtcAndLocalTimesAsIsoStringsAndSummaryWithoutDailyDetails() {
-    when(repository.findByPeriod(PROFILE, DATE, DATE)).thenReturn(List.of(
-        new SleepRow(DATE, """
+    when(repository.findByPeriod(PROFILE, DATE, DATE)).thenReturn(Map.of(
+        DATE, payload( """
             {"sleepStartTimestampGMT":0,"sleepStartTimestampLocal":3600000}
             """)));
 
@@ -110,7 +111,9 @@ class GarminSleepToolsTest {
         converter.convert(tools.getSleepSummary(DATE, DATE), SleepSummaryResult.class));
     assertThat(summary.has("days")).isFalse();
     assertThat(summary.path("sleepDurationSeconds").path("average").isNull()).isTrue();
-    assertThat(summary.path("sleepDurationSeconds").path("missingPropertyDays").asInt())
-        .isEqualTo(1);
+    assertThat(summary.path("sleepDurationSeconds").path("availableDays").asInt()).isZero();
+  }
+  private static GarminSleepPayload payload(String json) {
+    return ChatTestSupport.JSON.readValue(json, GarminSleepPayload.class);
   }
 }

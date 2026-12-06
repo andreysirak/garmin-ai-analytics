@@ -14,34 +14,26 @@ stages, schedules, sleep stress, respiration, or nap totals. The API uses the
 existing query-day limit and JDBC timeout. The tool annotations describe these
 methods for future Spring AI registration.
 
-Time series include every requested staging calendar date. A null `source`
-marks a missing row. For existing rows, `unavailableFields` uses result field
-paths to distinguish absent Garmin properties, explicit JSON nulls, and invalid
-values. When the entire scores group is unavailable, a single `scores` entry
-describes it. Unavailable readings are omitted from the daily JSON. Measured zero
-remains a reading. The daily results retain the source table and Garmin record
-metadata.
+Time series include every requested staging calendar date. A day marked
+`recorded: false` has no staging row. A recorded day can still have missing
+measurements. Missing and JSON null measurements are omitted from daily JSON
+and count as unavailable. Recorded zero stays a measurement.
 
-Summaries return coverage counts with averages, minima, and maxima based on
-valid observations, separately for sleep duration in seconds and overall
-sleep score in points. When no valid readings exist, the corresponding
-statistics are null. Invalid date inputs raise `InvalidAnalyticsRequest`.
-Unreadable JSON projections raise `MalformedSleepDataException` with the staging
-date and the kind of parsing or shape problem. Database errors and query
-timeouts retain their Spring exception types.
+Summaries report expected, recorded, and missing days. Sleep duration in seconds
+and overall sleep score in points each have an `availableDays` count and
+separate averages, minima, and maxima. Zero contributes to those statistics.
+When a metric has no available readings, its statistics are null.
 
-For a range, `expectedDays = recordedDays + missingRecordDays`. For each summary
-metric, `recordedDays = availableDays + missingPropertyDays + jsonNullDays +
-invalidValueDays`. A missing row contributes only to `missingRecordDays`, and
-`zeroDays` is a subset of `availableDays`. The two metrics can have different
-availability counts over the same set of recorded days.
+The repository reads the staged JSONB as text and binds the payload with
+Jackson. An unreadable payload raises `MalformedSleepDataException` with its
+staging date. Invalid date inputs raise `InvalidAnalyticsRequest`. Database
+errors and query timeouts retain their Spring exception types.
 
 Garmin attributes sleep to its calendar date. The staging loader uses the
-processing date when Garmin supplies a JSON null date. Schedules expose the GMT
-instants and Garmin local wall-clock times as supplied in separate fields.
-Timestamp readings use epoch milliseconds and must resolve to years 0001–9999.
-The staged contract provides `napTimeSeconds` as a daily total. Individual nap
-counts and start or end times are unavailable.
+processing date when Garmin supplies a JSON null date. Schedules expose UTC
+instants and Garmin-local wall-clock times separately, both decoded from epoch
+milliseconds. The staged contract provides `napTimeSeconds` as a daily total.
+Individual nap counts and start or end times are unavailable.
 
 To invoke the Java API with the existing chat reader, grant it SELECT on the
 sleep staging table after Airflow creates the table:
