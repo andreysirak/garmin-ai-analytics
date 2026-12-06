@@ -34,7 +34,9 @@ class GarminDailySummaryToolsTest {
   void delegatesToService() {
     var date = LocalDate.of(2026, 11, 9);
     var records = List.of(new GarminDailySummaryRecord(date,
-        new GarminDailySummaryPayload(2000L, null, null, null)));
+        ChatTestSupport.JSON.readValue("""
+            {"movement":{"steps":{"value":2000}}}
+            """, GarminDailySummaryPayload.class)));
     when(service.getDailySummaryData(date, date)).thenReturn(records);
     assertThat(tools.getDailySummaryData(date, date)).isSameAs(records);
   }

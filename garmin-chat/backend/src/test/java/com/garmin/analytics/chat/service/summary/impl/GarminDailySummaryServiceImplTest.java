@@ -28,7 +28,9 @@ class GarminDailySummaryServiceImplTest {
   @Test
   void delegatesWithoutTransformingPayload() {
     var records = List.of(new GarminDailySummaryRecord(DATE,
-        new GarminDailySummaryPayload(0L, null, null, null)));
+        ChatTestSupport.JSON.readValue("""
+            {"movement":{"steps":{"value":0}}}
+            """, GarminDailySummaryPayload.class)));
     when(repository.findByPeriod(ChatTestSupport.PROPERTIES.profileId(), DATE, DATE))
         .thenReturn(records);
     assertThat(service.getDailySummaryData(DATE, DATE)).isSameAs(records);

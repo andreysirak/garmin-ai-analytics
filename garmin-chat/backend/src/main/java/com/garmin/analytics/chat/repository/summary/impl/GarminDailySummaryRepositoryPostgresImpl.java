@@ -30,7 +30,7 @@ public class GarminDailySummaryRepositoryPostgresImpl implements GarminDailySumm
       long profileId, LocalDate startDate, LocalDate endDate) {
     return jdbc.sql("""
             SELECT summary.calendar_date, summary.payload::text AS payload
-            FROM staging.stg_garmin_daily_summary AS summary
+            FROM staging.stg_garmin_daily_summary_v2 AS summary
             WHERE summary.user_profile_id = :profileId
               AND summary.calendar_date BETWEEN :startDate AND :endDate
             ORDER BY summary.calendar_date

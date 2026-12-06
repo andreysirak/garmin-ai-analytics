@@ -21,20 +21,26 @@ class GarminDailySummaryRepositoryPostgresImplTest {
   private static final LocalDate DATE = LocalDate.of(2026, 11, 9);
 
   @Test
-  void loadsFullPayloadAndKeepsZerosAndNulls() {
+  void loadsTypedV2PayloadAndKeepsZerosAndNulls() {
     var jdbc = mock(JdbcClient.class);
     var statement = mock(JdbcClient.StatementSpec.class, RETURNS_SELF);
     JdbcClient.MappedQuerySpec<DailySummaryRow> query = mock();
     when(jdbc.sql(anyString())).thenReturn(statement);
     when(statement.query(DailySummaryRow.class)).thenReturn(query);
     when(query.list()).thenReturn(List.of(new DailySummaryRow(DATE,
-        "{\"totalSteps\":0,\"restingHeartRate\":null,\"extraGarminField\":42}")));
+        """
+            {"uuid":"test","userProfilePk":123,
+             "movement":{"steps":{"goal":10000,"value":0}},
+             "heartRate":{"restingValue":null},
+             "bodyBattery":{"activityEvents":[{"eventType":"ACTIVITY","bodyBatteryImpact":-8}]},
+             "extraGarminField":42}
+            """)));
 
     var result = new GarminDailySummaryRepositoryPostgresImpl(jdbc, ChatTestSupport.JSON)
         .findByPeriod(123L, DATE, DATE);
     var order = inOrder(jdbc, statement, query);
     order.verify(jdbc).sql(org.mockito.ArgumentMatchers.argThat(sql ->
-        sql.contains("staging.stg_garmin_daily_summary")
+        sql.contains("staging.stg_garmin_daily_summary_v2")
             && sql.contains("user_profile_id = :profileId")
             && sql.contains("ORDER BY summary.calendar_date")));
     order.verify(statement).param("profileId", 123L);
@@ -45,9 +51,11 @@ class GarminDailySummaryRepositoryPostgresImplTest {
 
     assertThat(result).hasSize(1);
     assertThat(result.getFirst().calendarDate()).isEqualTo(DATE);
-    assertThat(result.getFirst().payload().totalSteps()).isZero();
-    assertThat(result.getFirst().payload().restingHeartRate()).isNull();
-    assertThat(result.getFirst().payload().sleepingSeconds()).isNull();
+    assertThat(result.getFirst().payload().movement().steps().value()).isZero();
+    assertThat(result.getFirst().payload().heartRate().restingValue()).isNull();
+    assertThat(result.getFirst().payload().calories()).isNull();
+    assertThat(result.getFirst().payload().bodyBattery().activityEvents().getFirst()
+        .bodyBatteryImpact()).isEqualByComparingTo("-8");
   }
 
   @Test
