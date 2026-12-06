@@ -5,6 +5,34 @@ parameterized SQL and evidence-checked explanation.
 
 [Chat overview](../README.md) · [Setup](setup.md) · [Verification](testing.md)
 
+## Sleep Java API
+
+`GarminSleepTools.get_sleep_data(startDate, endDate)` retrieves the recorded Garmin sleep
+payloads for the configured profile. Both dates are inclusive and subject to the existing
+query-day limit. The tool is read-only and uses the server-selected profile.
+
+`GarminSleepService` validates dates and delegates to `GarminSleepRepository`.
+The repository uses Spring `JdbcClient` and standard Jackson deserialization of
+`staging.stg_garmin_sleep.payload` into `GarminSleepPayload`.
+
+The result contains one `GarminSleepRecord(calendarDate, payload)` per database row,
+ordered by staging calendar date. Dates without a row are absent from the result.
+Missing and JSON-null measurements are represented as null; recorded zero is preserved.
+No sleep statistics, interpretation or estimations are performed by this tool.
+Garmin timestamp fields retain their original epoch-millisecond values; GMT and
+Garmin-local wall-clock encodings are distinct and described in the tool metadata.
+
+An unreadable payload raises `MalformedSleepDataException` with its staging date.
+Invalid date inputs raise `InvalidAnalyticsRequest`; database failures propagate.
+Sleep summary and cross-metric analytics are separate future features.
+
+To invoke the Java API with the existing chat reader, grant it SELECT on the
+sleep staging table after Airflow creates the table:
+
+```sql
+GRANT SELECT ON TABLE staging.stg_garmin_sleep TO garmin_chat_reader;
+```
+
 ## Analytics selection contract
 
 The model proposes metric, calculation and period fields. Java validates them

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a profile-scoped Garmin Sleep retrieval tool returning recorded JSONB measurements through JdbcClient and Jackson; summaries and analytics follow separately.
+
 - Add a versioned AI evaluation suite (#74): synthetic cases, production Java
   prompt/validator bridge, opt-in Ollama and application HTTP capture, hash-bound
   review and baseline comparison, with offline contract checks in CI. No changes
