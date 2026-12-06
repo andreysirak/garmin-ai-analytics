@@ -8,16 +8,26 @@ parameterized SQL and evidence-checked explanation.
 ## Sleep Java API
 
 `GarminSleepTools` reads `staging.stg_garmin_sleep` for the configured Garmin
-profile. Pass a `LocalDate` for daily detail or an inclusive `DateRange` for
-summaries, scores, stages, schedules, sleep stress, respiration or nap totals.
-The API uses the existing query-day limit and JDBC timeout.
+profile through Spring Boot's configured `JdbcClient`. Pass a `LocalDate` for
+daily detail, or two inclusive `LocalDate` bounds for summaries, scores,
+stages, schedules, sleep stress, respiration, or nap totals. The API uses the
+existing query-day limit and JDBC timeout. The tool annotations describe these
+methods for future Spring AI registration.
 
-Ranges include every requested staging calendar date. A reading carries its
-availability, distinguishing an absent row, an absent property, an explicit
-JSON null and an invalid value. Measured zero contributes to summary statistics.
-Summary averages, minima and maxima use available observations separately for
-sleep duration in seconds and overall sleep score in points. The daily results
-retain the source table and Garmin record metadata.
+Time series include every requested staging calendar date. A null `source`
+marks a missing row. For existing rows, `unavailableFields` uses result field
+paths to distinguish absent Garmin properties, explicit JSON nulls, and invalid
+values. When the entire scores group is unavailable, a single `scores` entry
+describes it. Unavailable readings are omitted from the daily JSON. Measured zero
+remains a reading. The daily results retain the source table and Garmin record
+metadata.
+
+Summaries return coverage counts with averages, minima, and maxima based on
+valid observations, separately for sleep duration in seconds and overall
+sleep score in points. When no valid readings exist, the corresponding
+statistics are null. Invalid date inputs raise `InvalidAnalyticsRequest`.
+Unreadable JSON projections raise `MalformedSleepDataException`. Database
+errors and query timeouts retain their Spring exception types.
 
 Garmin attributes sleep to its calendar date. The staging loader uses the
 processing date when Garmin supplies a JSON null date. Schedules expose the GMT
