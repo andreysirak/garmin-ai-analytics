@@ -52,7 +52,7 @@ replay or correction upserts the original payload for the same profile and date.
 Loading operators live in the standalone [garmin-airflow-operators](../garmin-airflow-operators/README.md)
 Python project; ingestion remains in `garmin-integration`. Typed SQL views remain
 a follow-up step. See the
-[staging contract and Connection setup](postgresql.md#daily-summary-staging-contract-37).
+[staging contract and Connection setup](postgresql.md#staging-setup-and-loading).
 When upgrading from `garmin_daily_ingestion`, pause the old DAG before enabling
 the new one. Airflow
 treats the renamed DAG as a new workflow; earlier run history and archives are retained.
