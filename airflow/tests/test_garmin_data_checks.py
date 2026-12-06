@@ -29,7 +29,7 @@ def test_availability_checks_gate_staging_and_use_the_current_ingestion_attempt(
     assert check.downstream_task_ids == {f"load_{source}_staging"}
     assert check.json_file == ingestion.output_json_file
     assert check.trigger_rule == "all_success"
-    assert check.retries == dag.default_args["retries"]
+    assert check.retries == 0
 
     archive = f"/data/raw/garmin/{source.replace('_', '-')}/2026-11-09/4/2026-11-09.json"
     ti = SimpleNamespace(try_number=99, xcom_pull=MagicMock(return_value=archive))

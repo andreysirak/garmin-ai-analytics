@@ -82,8 +82,10 @@ def test_authentication_gates_independent_tasks_and_retries(dag):
         "load_daily_summary_v2_staging", "check_daily_summary_v2_data",
     }
     assert sleep.downstream_task_ids == {"load_sleep_staging", "check_sleep_data"}
+    assert dag.default_args["retries"] == 2
     for task in dag.tasks:
-        assert task.retries == 2
+        if task.task_id not in {"check_daily_summary_v2_data", "check_sleep_data"}:
+            assert task.retries == 2
         assert task.retry_delay.total_seconds() == 60
         assert task.trigger_rule == "all_success"
 

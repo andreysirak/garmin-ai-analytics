@@ -119,10 +119,12 @@ with DAG(
     check_daily_summary_v2_data = GarminDailySummaryV2CheckOperator(
         task_id="check_daily_summary_v2_data",
         json_file=ingest_daily_summary_v2.output_json_file,
+        retries=0,
     )
     check_sleep_data = GarminSleepCheckOperator(
         task_id="check_sleep_data",
         json_file=ingest_sleep.output_json_file,
+        retries=0,
     )
 
     ensure_garmin_token >> [ingest_daily_summary_v2, ingest_sleep]
