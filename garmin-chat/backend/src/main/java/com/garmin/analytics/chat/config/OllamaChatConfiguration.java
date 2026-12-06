@@ -4,10 +4,10 @@ import com.garmin.analytics.chat.ai.intent.IntentOutputSchema;
 import com.garmin.analytics.chat.ai.model.ChatModelExecutor;
 import com.garmin.analytics.chat.ai.model.ChatModelTurnAdvisor;
 import com.garmin.analytics.chat.ai.prompt.PromptBudget;
-import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
-import org.springframework.ai.util.json.JsonParser;
+import org.springframework.ai.util.JacksonUtils;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -27,8 +27,8 @@ public class OllamaChatConfiguration {
   public ChatModelExecutor intentModelExecutor(@Qualifier("garminChatClient") ChatClient chatClient,
       GarminChatProperties garminChatProperties, PromptBudget promptBudget) {
     var schema = IntentOutputSchema.generate();
-    var options = generationOptions(garminChatProperties).format(schema).build();
-    int schemaBytes = JsonParser.toJson(schema).getBytes(StandardCharsets.UTF_8).length;
+    var options = generationOptions(garminChatProperties).format(schema);
+    int schemaBytes = JacksonUtils.getDefaultJsonMapper().writeValueAsBytes(schema).length;
     return new ChatModelExecutor(chatClient, options, promptBudget, schemaBytes);
   }
 
@@ -36,7 +36,7 @@ public class OllamaChatConfiguration {
   public ChatModelExecutor explanationModelExecutor(
       @Qualifier("garminChatClient") ChatClient chatClient,
       GarminChatProperties garminChatProperties, PromptBudget promptBudget) {
-    return new ChatModelExecutor(chatClient, generationOptions(garminChatProperties).build(),
+    return new ChatModelExecutor(chatClient, generationOptions(garminChatProperties),
         promptBudget, 0);
   }
 
@@ -44,6 +44,6 @@ public class OllamaChatConfiguration {
       GarminChatProperties garminChatProperties) {
     return OllamaChatOptions.builder()
         .numPredict(garminChatProperties.responseTokens())
-        .internalToolExecutionEnabled(false);
+        .toolCallbacks(List.of());
   }
 }

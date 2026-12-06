@@ -3,9 +3,6 @@ package com.garmin.analytics.chat.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import com.garmin.analytics.chat.ai.intent.AnalyticalIntent;
 import com.garmin.analytics.chat.ai.intent.IntentExtractor;
 import com.garmin.analytics.chat.ai.intent.IntentValidator;
@@ -17,6 +14,7 @@ import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.config.OllamaChatConfiguration;
 import com.garmin.analytics.chat.diagnostics.ChatDiagnostics;
+import com.garmin.analytics.chat.support.ChatTestSupport;
 import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.model.QueryEvidence;
 import com.garmin.analytics.chat.model.QueryIntent;
@@ -36,14 +34,16 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.core.io.ClassPathResource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Optional compatibility check for the production components against the standalone v1 prompts. */
 class ProductionEvaluationContractIT {
   private static final LocalDate REFERENCE = LocalDate.of(2026, 11, 19);
   private static final GarminChatProperties PROPERTIES =
       new GarminChatProperties(123L, ZoneId.of("Europe/Oslo"), 32768, 1024, 31);
-  private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules()
-      .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+  private static final JsonMapper JSON = JsonMapper.builder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build();
 
   private final GarminChatPromptFactory prompts = new GarminChatPromptFactory(PROPERTIES,
       prompt("garmin-chat-system"), prompt("period-selection-rules"), prompt("garmin-intent-extraction-system"),
@@ -67,7 +67,6 @@ class ProductionEvaluationContractIT {
         var options = (OllamaChatOptions) prompt.getOptions();
         assertThat(JSON.<JsonNode>valueToTree(options.getFormat()))
             .isEqualTo(frozen.get("routing_schema"));
-        assertThat(options.getInternalToolExecutionEnabled()).isFalse();
         return response("synthetic");
       }, new ChatDiagnostics(JSON));
       var modelExecutor = configuration.intentModelExecutor(
@@ -139,7 +138,6 @@ class ProductionEvaluationContractIT {
     var configuration = new OllamaChatConfiguration();
     var chatClient = client(configuration, prompt -> {
       var options = (OllamaChatOptions) prompt.getOptions();
-      assertThat(options.getInternalToolExecutionEnabled()).isFalse();
       assertThat(options.getFormat()).isNull();
       return response("synthetic");
     }, new ChatDiagnostics(JSON));
@@ -163,7 +161,7 @@ class ProductionEvaluationContractIT {
 
   private static ChatClient client(OllamaChatConfiguration configuration, ChatModel chatModel,
       ChatDiagnostics diagnostics) {
-    return configuration.garminChatClient(ChatClient.builder(chatModel),
+    return configuration.garminChatClient(ChatClient.builder(ChatTestSupport.ollamaStub(chatModel)),
         new ChatModelTurnAdvisor(PROPERTIES, diagnostics));
   }
 

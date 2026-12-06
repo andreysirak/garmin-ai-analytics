@@ -26,7 +26,8 @@ public class PromptBudget {
   public boolean fits(Prompt prompt, int structuredOutputBytes) {
     long estimate = (long) garminChatProperties.responseTokens() + TEMPLATE_ALLOWANCE
         + structuredOutputBytes;
-    if (prompt.getOptions() instanceof ToolCallingChatOptions options) {
+    if (prompt.getOptions() instanceof ToolCallingChatOptions options
+        && options.getToolCallbacks() != null) {
       for (var callback : options.getToolCallbacks()) {
         var tool = callback.getToolDefinition();
         estimate += bytes(tool.name()) + bytes(tool.description()) + bytes(tool.inputSchema());

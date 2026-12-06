@@ -86,7 +86,7 @@ class ChatModelExecutorTest {
     var diagnostics = mock(ChatDiagnostics.class);
     when(diagnostics.enabled()).thenReturn(true);
     var chatClient = client(prompt -> ChatTestSupport.response("Synthetic reply"), diagnostics);
-    var options = ChatOptions.builder().build();
+    var options = ChatOptions.builder();
     var executor = new ChatModelExecutor(chatClient, options, promptBudget, 0);
 
     var result = executor.call(new Prompt("Synthetic"), requestContext());

@@ -1,7 +1,5 @@
 package com.garmin.analytics.chat.support;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.garmin.analytics.chat.ai.ChatCompletion;
 import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer;
 import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer;
@@ -45,8 +43,12 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.ollama.OllamaChatModel;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.core.io.ClassPathResource;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 public final class ChatTestSupport {
 
@@ -60,7 +62,7 @@ public final class ChatTestSupport {
       Clock.fixed(Instant.parse("2026-11-16T12:00:00Z"), ZoneOffset.UTC);
   public static final GarminChatProperties PROPERTIES = new GarminChatProperties(
       123L, ZoneId.of("Europe/Oslo"), 8192, 1024, 31);
-  public static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+  public static final JsonMapper JSON = new JsonMapper();
 
   private ChatTestSupport() {}
 
@@ -87,7 +89,8 @@ public final class ChatTestSupport {
         new ClassPathResource("prompts/garmin-answer-instructions.txt"));
     var diagnostics = new ChatDiagnostics(JSON);
     var configuration = new OllamaChatConfiguration();
-    var chatClient = configuration.garminChatClient(ChatClient.builder(model),
+    var chatClient = configuration.garminChatClient(
+        ChatClient.builder(model instanceof OllamaChatModel ? model : ollamaStub(model)),
         new ChatModelTurnAdvisor(properties, diagnostics));
     var completion = new ChatCompletion();
     var intentModelExecutor = configuration.intentModelExecutor(chatClient, properties, budget);
@@ -110,13 +113,27 @@ public final class ChatTestSupport {
           .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
           .readValue(toolEvidence(prompt));
       return new ChatCompletion().fallback(evidence).answer();
-    } catch (IOException failure) {
+    } catch (JacksonException failure) {
       throw new AssertionError("Missing verified evidence", failure);
     }
   }
 
   public static ChatModel model(String arguments, Function<Prompt, ChatResponse> answer) {
     return routed(arguments, answer::apply);
+  }
+
+  public static ChatModel ollamaStub(ChatModel model) {
+    return new ChatModel() {
+      @Override
+      public OllamaChatOptions getOptions() {
+        return OllamaChatOptions.builder().build();
+      }
+
+      @Override
+      public ChatResponse call(Prompt prompt) {
+        return model.call(prompt);
+      }
+    };
   }
 
   public static ChatModel routed(String selection, ChatModel model) {

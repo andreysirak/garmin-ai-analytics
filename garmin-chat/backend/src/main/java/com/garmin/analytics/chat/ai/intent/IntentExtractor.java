@@ -1,22 +1,23 @@
 package com.garmin.analytics.chat.ai.intent;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.MapperFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectReader;
-import com.fasterxml.jackson.databind.cfg.CoercionAction;
-import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
-import com.fasterxml.jackson.databind.type.LogicalType;
 import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
 import com.garmin.analytics.chat.ai.model.ChatModelExecutor;
 import com.garmin.analytics.chat.ai.prompt.GarminChatPromptFactory;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.execution.ChatExecutionContext;
-import java.io.IOException;
 import java.time.LocalDate;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.ObjectReader;
+import tools.jackson.databind.cfg.CoercionAction;
+import tools.jackson.databind.cfg.CoercionInputShape;
+import tools.jackson.databind.cfg.EnumFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.type.LogicalType;
 
 @Component
 public class IntentExtractor {
@@ -28,7 +29,7 @@ public class IntentExtractor {
 
   public IntentExtractor(@Qualifier("intentModelExecutor") ChatModelExecutor chatModelExecutor,
       ChatModelAvailability chatModelAvailability, GarminChatPromptFactory garminChatPromptFactory,
-      ObjectMapper objectMapper) {
+      JsonMapper objectMapper) {
     this.chatModelExecutor = chatModelExecutor;
     this.chatModelAvailability = chatModelAvailability;
     this.garminChatPromptFactory = garminChatPromptFactory;
@@ -57,20 +58,20 @@ public class IntentExtractor {
     return Optional.of(decode(chatModelExecutor.call(prompt, executionContext)));
   }
 
-  private static ObjectReader strictReader(ObjectMapper mapper) {
-    var strict = mapper.copy();
-    strict.setConfig(
-        strict.getDeserializationConfig().without(MapperFeature.ALLOW_COERCION_OF_SCALARS));
+  private static ObjectReader strictReader(JsonMapper mapper) {
     // Jackson's scalar flag alone still coerces numeric and boolean tokens into text.
-    strict.coercionConfigFor(LogicalType.Textual)
-        .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
-        .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
-        .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail);
-    return strict.readerFor(IntentOutput.class)
+    return mapper.rebuild()
+        .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+        .enable(EnumFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
+        .withCoercionConfig(LogicalType.Textual, config -> config
+            .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
+            .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+            .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
+        .build()
+        .readerFor(IntentOutput.class)
         .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
             DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
-            DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,
-            DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
+            DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
         .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
   }
 
@@ -91,7 +92,7 @@ public class IntentExtractor {
       if (output != null && output.outcome() != null) {
         return output;
       }
-    } catch (IOException | IllegalArgumentException malformed) {
+    } catch (JacksonException | IllegalArgumentException malformed) {
       throw malformedOutput(malformed);
     }
     throw malformedOutput(null);

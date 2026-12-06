@@ -83,6 +83,7 @@ public class ChatModelTurnAdvisor implements CallAdvisor {
     if (chatDiagnostics.enabled()) {
       var options = prompt.getOptions();
       var tools = options instanceof ToolCallingChatOptions toolOptions
+          && toolOptions.getToolCallbacks() != null
           ? toolOptions.getToolCallbacks().stream()
               .map(callback -> callback.getToolDefinition()).toList()
           : List.of();

@@ -2,7 +2,6 @@ package com.garmin.analytics.chat.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.model.DataCoverage;
 import com.garmin.analytics.chat.model.DateRange;
@@ -12,7 +11,6 @@ import com.garmin.analytics.chat.model.QueryIntent;
 import com.garmin.analytics.chat.repository.DailySummaryRepository;
 import com.garmin.analytics.chat.repository.impl.DailySummaryRepositoryPostgresImpl;
 import com.garmin.analytics.chat.support.ChatTestSupport;
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -37,6 +35,8 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Opt-in, SELECT-only tests: synthetic JSON rows need no DDL or test database. */
 @Tag("postgres")
@@ -192,7 +192,7 @@ class PostgresMetricAggregationIT {
     var service = ChatTestSupport.service(repository,
         ChatTestSupport.model(selection, prompt -> {
           try {
-            var evidence = new ObjectMapper()
+            var evidence = new JsonMapper()
                 .readTree(ChatTestSupport.toolEvidence(prompt));
             assertThat(evidence.at("/metrics/0/metric").asText()).isEqualTo("totalSteps");
             assertThat(evidence.at("/metrics/0/value").decimalValue()).isEqualByComparingTo("100");
@@ -202,7 +202,7 @@ class PostgresMetricAggregationIT {
             assertThat(evidence.at("/metrics/0/coverage/invalidTypeDays").asInt()).isEqualTo(1);
             assertThat(evidence.at("/metrics/0/coverage/complete").asBoolean()).isFalse();
             assertThat(evidence.toString()).doesNotContain("profileId", "payload");
-          } catch (IOException failure) {
+          } catch (JacksonException failure) {
             throw new AssertionError(failure);
           }
           return ChatTestSupport.response("Steps averaged 100; sleep averaged 1.5 hours. "
@@ -220,10 +220,10 @@ class PostgresMetricAggregationIT {
     var service = ChatTestSupport.service(repository,
         ChatTestSupport.model(ChatTestSupport.WEEK, prompt -> {
           try {
-            var evidence = new ObjectMapper().readTree(ChatTestSupport.toolEvidence(prompt));
+            var evidence = new JsonMapper().readTree(ChatTestSupport.toolEvidence(prompt));
             assertThat(evidence.at("/metrics/0/value").isNull()).isTrue();
             assertThat(evidence.at("/metrics/0/coverage/missingSummaryDays").asInt()).isEqualTo(7);
-          } catch (IOException failure) {
+          } catch (JacksonException failure) {
             throw new AssertionError(failure);
           }
           return ChatTestSupport.response("No Garmin daily summaries are available.");
