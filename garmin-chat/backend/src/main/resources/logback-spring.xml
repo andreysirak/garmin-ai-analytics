@@ -5,6 +5,10 @@
   <root level="INFO">
     <appender-ref ref="CONSOLE"/>
   </root>
+  <!-- These framework warnings can include raw provider content or model-supplied arguments. -->
+  <logger name="org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration" level="OFF"/>
+  <logger name="org.springframework.ai.tool.method.MethodToolCallback" level="OFF"/>
+  <logger name="org.springframework.ai.model.tool.DefaultToolCallingManager" level="OFF"/>
   <springProfile name="!chat-diagnostics">
     <logger name="garmin.chat.diagnostics" level="OFF" additivity="false"/>
   </springProfile>

@@ -1,23 +1,16 @@
 package com.garmin.analytics.chat.service.impl;
 
-import com.garmin.analytics.chat.ai.ChatCompletion;
-import com.garmin.analytics.chat.ai.explanation.EvaluatorOptimizer;
-import com.garmin.analytics.chat.ai.explanation.EvidenceExplainer;
-import com.garmin.analytics.chat.ai.intent.AnalyticalIntent;
-import com.garmin.analytics.chat.ai.intent.IntentExtractor;
-import com.garmin.analytics.chat.ai.intent.IntentOutput;
-import com.garmin.analytics.chat.ai.intent.IntentRefinement;
-import com.garmin.analytics.chat.ai.intent.IntentValidator.IncompletePeriod;
-import com.garmin.analytics.chat.ai.intent.IntentValidator;
+import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
+import com.garmin.analytics.chat.ai.model.exception.ChatModelUnavailableException;
 import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
-import com.garmin.analytics.chat.analytics.garmin.EvidenceValidator;
-import com.garmin.analytics.chat.analytics.garmin.MetricAggregationService;
 import com.garmin.analytics.chat.config.ChatExecutionProperties;
+import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.execution.exception.ChatRequestInterruptedException;
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
 import com.garmin.analytics.chat.model.ChatAnswer;
 import com.garmin.analytics.chat.service.GarminChatService;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -27,12 +20,12 @@ import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.model.tool.ToolCallLimitExceededException;
 import org.springframework.stereotype.Service;
 
 @Service
 public class GarminChatServiceImpl implements GarminChatService {
-
-  private static final Logger log = LoggerFactory.getLogger(GarminChatServiceImpl.class);
 
   // Retain the logger category used by existing execution diagnostics.
   private static final Logger executionLog =
@@ -40,29 +33,19 @@ public class GarminChatServiceImpl implements GarminChatService {
   private static final String REQUEST_ID = "chatRequestId";
 
   private final long timeoutNanos;
-  private final IntentExtractor intentExtractor;
-  private final IntentValidator intentValidator;
-  private final IntentRefinement intentRefinement;
-  private final MetricAggregationService metricAggregationService;
-  private final EvidenceValidator evidenceValidator;
-  private final EvidenceExplainer evidenceExplainer;
-  private final EvaluatorOptimizer evaluatorOptimizer;
-  private final ChatCompletion chatCompletion;
+  private final ChatClient chatClient;
+  private final ChatModelAvailability modelAvailability;
+  private final GarminChatProperties properties;
+  private final Clock clock;
 
   public GarminChatServiceImpl(ChatExecutionProperties executionProperties,
-      IntentExtractor intentExtractor, IntentValidator intentValidator,
-      IntentRefinement intentRefinement, MetricAggregationService metricAggregationService,
-      EvidenceValidator evidenceValidator, EvidenceExplainer evidenceExplainer,
-      EvaluatorOptimizer evaluatorOptimizer, ChatCompletion chatCompletion) {
+      ChatClient garminChatClient, ChatModelAvailability modelAvailability,
+      GarminChatProperties properties, Clock clock) {
     this.timeoutNanos = executionProperties.timeout().toNanos();
-    this.intentExtractor = intentExtractor;
-    this.intentValidator = intentValidator;
-    this.intentRefinement = intentRefinement;
-    this.metricAggregationService = metricAggregationService;
-    this.evidenceValidator = evidenceValidator;
-    this.evidenceExplainer = evidenceExplainer;
-    this.evaluatorOptimizer = evaluatorOptimizer;
-    this.chatCompletion = chatCompletion;
+    this.chatClient = garminChatClient;
+    this.modelAvailability = modelAvailability;
+    this.properties = properties;
+    this.clock = clock;
   }
 
   @Override
@@ -96,7 +79,7 @@ public class GarminChatServiceImpl implements GarminChatService {
     var task = new FutureTask<>(() -> {
       try (var correlation = MDC.putCloseable(REQUEST_ID, requestId)) {
         executionContext.check();
-        ChatAnswer result = runChain(question, executionContext);
+        ChatAnswer result = executionContext.run(() -> askModel(question, executionContext));
         executionContext.check();
         return result;
       }
@@ -144,58 +127,30 @@ public class GarminChatServiceImpl implements GarminChatService {
     return (System.nanoTime() - started) / 1_000_000;
   }
 
-  private ChatAnswer runChain(String question, ChatExecutionContext executionContext) {
-    var referenceDate = intentValidator.referenceDate();
-    long started = System.nanoTime();
-    IntentOutput extracted = null;
-    AnalyticalIntent intent = null;
-    try {
-      extracted = intentExtractor.extract(question, referenceDate, executionContext);
-      intent = validateIntent(question, extracted, referenceDate, executionContext);
-      log.info("chat_route_selected route={}", intent.getClass().getSimpleName());
-    } catch (InvalidAnalyticsRequest rejected) {
-      return chatCompletion.failed(rejected.getMessage(), null);
-    } finally {
-      log.info("chat_routing route={} outcome={} elapsed_ms={}",
-          extracted == null ? "unknown" : extracted.outcome(), intent == null ? "FAIL" : "PASS",
-          (System.nanoTime() - started) / 1_000_000);
-    }
-    if (intent instanceof AnalyticalIntent.Clarify clarify) {
-      return chatCompletion.clarify(clarify.target());
-    }
-    if (intent instanceof AnalyticalIntent.Unsupported unsupported) {
-      return chatCompletion.unsupported(unsupported.reason());
-    }
-
-    var query = ((AnalyticalIntent.Analyze) intent).query();
+  private ChatAnswer askModel(String question, ChatExecutionContext executionContext) {
+    modelAvailability.requireAvailable();
     executionContext.check();
-    var readings = metricAggregationService.aggregate(query);
-    executionContext.check();
-    var evidence = evidenceValidator.verify(query, readings);
-    if (evidence.metrics().stream().allMatch(metric -> metric.value() == null)) {
-      return chatCompletion.noData(evidence);
-    }
-
-    var candidate = evidenceExplainer.generate(question, evidence, null, executionContext);
-    if (candidate.isEmpty()) {
-      return chatCompletion.evidenceContextLimit(evidence);
-    }
-    var reviewed = evaluatorOptimizer.evaluateAndRevise(
-        question, evidence, referenceDate, candidate.get(), executionContext);
-    return switch (reviewed.evaluation()) {
-      case PASS -> chatCompletion.analysis(reviewed.verifiedText(), evidence);
-      case NEEDS_IMPROVEMENT -> chatCompletion.fallback(evidence);
-      case FAIL -> chatCompletion.unexpectedToolCall(evidence);
-    };
-  }
-
-  private AnalyticalIntent validateIntent(String question, IntentOutput extracted,
-      LocalDate referenceDate, ChatExecutionContext executionContext) {
+    var today = LocalDate.now(clock.withZone(properties.timezone()));
     try {
-      return intentValidator.validate(extracted, referenceDate);
-    } catch (IncompletePeriod incomplete) {
-      return intentRefinement.revise(
-          question, referenceDate, extracted.selection(), incomplete, executionContext);
+      var response = chatClient.prompt()
+          .system(spec -> spec.param("today", today).param("timezone", properties.timezone())
+              .param("maxQueryDays", properties.maxQueryDays()))
+          .user(question)
+          .call().chatResponse();
+      executionContext.check();
+      var generation = response.getResult();
+      String answer = generation.getOutput().getText();
+      if (response.hasToolCalls() || answer == null || answer.isBlank()
+          || "length".equalsIgnoreCase(generation.getMetadata().getFinishReason())
+          || ToolCallLimitExceededException.FINISH_REASON.equals(
+              generation.getMetadata().getFinishReason())) {
+        throw new ChatModelUnavailableException(null);
+      }
+      var range = executionContext.readingsRange();
+      return new ChatAnswer(answer, range == null ? null : range.startDate(),
+          range == null ? null : range.endDate());
+    } catch (InvalidAnalyticsRequest tooLarge) {
+      return new ChatAnswer(tooLarge.getMessage(), null, null);
     }
   }
 }

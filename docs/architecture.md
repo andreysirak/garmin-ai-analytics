@@ -10,54 +10,24 @@ Airflow schedules independent Java 25 ingestion jobs in Kubernetes Pods. Authent
 
 ```mermaid
 flowchart TD
-    Q[User question] --> I[Extract structured intent]
-    I --> V[Validate intent]
-    V -->|One repair if eligible| R[Revise and revalidate intent]
-    V -->|Validated query| A[Run scalar aggregation]
-    R -->|Validated query| A
-    V -->|Clarify, unsupported, or invalid| X[Return controlled response]
-    R -->|Clarify, unsupported, or invalid| X
-    A --> E[Verify values, dates, units, and coverage]
-    E -->|No numeric data| X
-    E -->|Verified numeric data| G[Generate evidence-based explanation]
-    G --> C[Evaluate explanation]
-    C -->|Verified| O[Return answer]
-    C -->|One revision if eligible| F[Revise and evaluate explanation]
-    F -->|Verified or deterministic fallback| O
-    C -->|Tool call| X
-    F -->|Tool call| X
+    C[GarminChatController] --> S[GarminChatService / GarminChatServiceImpl]
+    S --> A[Spring AI ChatClient]
+    A --> M[Ollama model turn]
+    M -->|Final answer| S
+    M -->|Tool calls| T[Sleep and daily-summary tools]
+    T --> V[Garmin service interfaces and implementations]
+    V --> R[Garmin repository interfaces and implementations]
+    R --> P[(PostgreSQL)]
+    R -->|Recorded readings via tool results| A
 ```
 
-`GarminChatServiceImpl` owns the Chain Workflow. Java validates the intent
-and calls scalar aggregation directly. PostgreSQL returns values for the
-configured profile. The model proposes a natural-language explanation and the
-evaluator verifies its claims against the evidence before returning it.
-Timeouts and infrastructure errors can end the chain at any stage.
+Spring AI executes requested tools and sends their results back to the model.
+The service owns the request deadline and correlation ID. The model-turn advisor
+records timing and usage for each inference call. Garmin services validate
+dates and supply the server-configured profile ID to the repositories.
 
 See the [Garmin Chat analytics reference](../garmin-chat/docs/analytics-reference.md)
-and [Chain Workflow ADR](decisions/0004-chat-chain-workflow.md).
-Real-model reliability is tracked in
-[#66](https://github.com/andreysirak/garmin-ai-analytics/issues/66).
-
-### Model integration
-
-```mermaid
-flowchart LR
-    S[GarminChatServiceImpl] --> I[Intent extraction]
-    S --> E[Evidence explanation]
-    I --> M[Configured ChatModelExecutor]
-    E --> M
-    M --> C[Shared Spring AI ChatClient]
-    C --> A[ChatModelTurnAdvisor]
-    A --> P[Spring AI ChatModel]
-    O[OllamaChatConfiguration] -. task options and schema .-> M
-```
-
-The request executor owns the shared deadline. Each model executor uses
-the context for a single call. Ollama-specific options are wired in
-configuration, and its health adapter uses a lightweight metadata check.
-The [live schema smoke test](../garmin-chat/docs/testing.md#live-ollama-structured-output)
-verifies inference separately.
+and [live Ollama smoke test](../garmin-chat/docs/testing.md#live-ollama-tool-calling).
 
 PostgreSQL persistence across kind recreation is configured under
 [database storage](database-storage.md): separate Mac-backed directories, static

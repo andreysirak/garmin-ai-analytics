@@ -15,8 +15,8 @@ end-to-end Garmin data and AI explanation demo; public multi-user access is a
 future goal.
 
 Daily-summary and sleep ingestion preserve original JSON; daily summaries are
-loaded into PostgreSQL. The React chat uses Spring Boot and Spring AI to select
-supported scalar analyses and explain calculated results with data coverage.
+loaded into PostgreSQL. The React chat uses Spring AI tool calling to retrieve
+recorded sleep and daily-summary readings for the local Ollama model.
 Sleep is currently archived only. Real-model testing still finds routing and
 factual explanation failures; reliable answers remain an active work item.
 
@@ -30,7 +30,7 @@ factual explanation failures; reliable answers remain an active work item.
 
 ### Detailed architecture
 
-The [architecture guide](docs/architecture.md) contains the current Airflow DAG, planned AI workflow and their implementation status. For component-level details, see the [ingestion guide](docs/ingestion-guide.md), [chat documentation](garmin-chat/README.md) and [AI evaluation framework](ai-evaluation-framework/README.md).
+The [architecture guide](docs/architecture.md) contains the current Airflow DAG and Garmin Chat workflow. For component-level details, see the [ingestion guide](docs/ingestion-guide.md), [chat documentation](garmin-chat/README.md) and [AI evaluation framework](ai-evaluation-framework/README.md).
 
 > **Open analytical goal:** “Do days with more physical activity tend to be followed by better-quality sleep?” This requires validated overnight sleep data, supported quality indicators, next-night pairing and statistical analysis; longer sleep alone does not establish better quality.
 

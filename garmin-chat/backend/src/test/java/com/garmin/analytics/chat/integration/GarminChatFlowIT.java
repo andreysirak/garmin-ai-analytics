@@ -1,211 +1,160 @@
 package com.garmin.analytics.chat.integration;
 
+import static com.garmin.analytics.chat.support.ChatTestSupport.DATES;
+import static com.garmin.analytics.chat.support.ChatTestSupport.JSON;
+import static com.garmin.analytics.chat.support.ChatTestSupport.YESTERDAY;
+import static com.garmin.analytics.chat.support.ChatTestSupport.response;
+import static com.garmin.analytics.chat.support.ChatTestSupport.service;
+import static com.garmin.analytics.chat.support.ChatTestSupport.tool;
+import static com.garmin.analytics.chat.support.ChatTestSupport.toolCalls;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
-import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.garmin.analytics.chat.controller.ChatExceptionHandler;
-import com.garmin.analytics.chat.controller.GarminChatController;
-import com.garmin.analytics.chat.model.QueryIntent.Metric;
-import com.garmin.analytics.chat.repository.impl.DailySummaryRepositoryPostgresImpl;
-import com.garmin.analytics.chat.support.ChatTestSupport;
+import com.garmin.analytics.chat.model.ChatAnswer;
+import com.garmin.analytics.chat.model.sleep.GarminSleepPayload;
+import com.garmin.analytics.chat.model.sleep.GarminSleepRecord;
+import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload.Movement;
+import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload.MovementValue;
+import com.garmin.analytics.chat.model.summary.GarminDailySummarySectionRecord;
+import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
+import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import java.math.BigDecimal;
-import java.sql.Date;
-import java.sql.ResultSet;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.mockito.ArgumentMatchers;
-import org.springframework.ai.ollama.OllamaChatModel;
-import org.springframework.ai.ollama.api.OllamaApi;
-import org.springframework.ai.ollama.api.OllamaChatOptions;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
-import org.springframework.jdbc.core.RowMapper;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.jdbc.core.namedparam.SqlParameterSource;
-import org.springframework.mock.http.client.MockClientHttpRequest;
-import org.springframework.test.web.client.MockRestServiceServer;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.client.RestClient;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.cfg.DateTimeFeature;
-import tools.jackson.databind.json.JsonMapper;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 
-/** Real MVC, service, repository mapping and Spring AI; JDBC/HTTP boundaries remain offline. */
 class GarminChatFlowIT {
 
-  private final JsonMapper json = JsonMapper.builder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build();
-  private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
-  private final RestClient.Builder client = RestClient.builder();
-  private final MockRestServiceServer server = MockRestServiceServer.bindTo(client).build();
+  private static final long PROFILE = 123L;
+  private final GarminDailySummaryRepository summary = mock(GarminDailySummaryRepository.class);
+  private final GarminSleepRepository sleep = mock(GarminSleepRepository.class);
+  private final AtomicInteger modelCalls = new AtomicInteger();
 
-  @ParameterizedTest
-  @CsvSource({
-      "totalSteps, SUM, 300, steps, 1, "
-          + "How many steps did I record in total over the last seven days?",
-      "restingHeartRate, AVG, 36, bpm, 1, "
-          + "What was my average resting heart rate over the last seven days?",
-      "activeKilocalories, MAX, 200.25, kcal, 1, "
-          + "What was my maximum daily active calorie burn over the last seven days?",
-      "sleepingSeconds, MIN, 0, hours, 3600, "
-          + "What was my minimum daily recorded sleep time over the last seven days?",
-      "sleepingSeconds, AVG, 1.5, hours, 3600, "
-          + "Средняя длительность сна за последние семь дней?"
-  })
-  void executesSqlBeforeSendingCompactEvidenceToExplanation(
-      String field, String operation, String expectedValue, String unit, int divisor,
-      String questionText)
-      throws Exception {
-    String question = "  " + questionText + " {keep}  ";
-    var row = mock(ResultSet.class);
-    when(row.getBigDecimal("value")).thenReturn(new BigDecimal(expectedValue));
-    when(row.getInt("expected_days")).thenReturn(7);
-    when(row.getInt("days_with_data")).thenReturn(3);
-    for (String category : new String[] {"missing_summary_days", "missing_metric_days",
-        "null_metric_days", "invalid_type_days", "zero_days"}) {
-      when(row.getInt(category)).thenReturn(1);
-    }
-    when(jdbc.queryForObject(anyString(), ArgumentMatchers.any(SqlParameterSource.class),
-        ArgumentMatchers.<RowMapper<Object>>any())).thenAnswer(call -> {
-          SqlParameterSource parameters = call.getArgument(1);
-          assertThat(parameters.getValue("profileId")).isEqualTo(123L);
-          assertThat(parameters.getValue("startDate")).isEqualTo(Date.valueOf("2026-11-09"));
-          assertThat(parameters.getValue("endDate")).isEqualTo(Date.valueOf("2026-11-15"));
-          assertThat(parameters.getValue("metric")).isEqualTo(field);
-          assertThat(parameters.getValue("aggregation")).isEqualTo(operation);
-          assertThat(parameters.getValue("divisor")).isEqualTo(divisor);
-          RowMapper<?> mapper = call.getArgument(2);
-          return mapper.mapRow(row, 0);
-        });
-    var arguments = ChatTestSupport.arguments("[\"" + field + "\"]",
-        operation, ChatTestSupport.LAST_SEVEN);
-    server.expect(requestTo("http://ollama:11434/api/chat")).andExpect(request -> {
-      var body = json.readTree(((MockClientHttpRequest) request).getBodyAsString());
-      assertModelOptions(body);
-      assertThat(body.at("/messages/1/content").asText()).isEqualTo(question);
-      assertThat(body.at("/messages/0/content").asText()).contains("2026-11-16", "Europe/Oslo");
-      var branches = body.at("/format/anyOf");
-      assertThat(branches).hasSize(3);
-      assertRoutingBranch(branches.get(0), "CLARIFY", "target", "question");
-      assertRoutingBranch(branches.get(1), "UNSUPPORTED", "reason");
-      assertRoutingBranch(branches.get(2), "ANALYZE", "selection");
-      assertThat(body.at("/tools").size()).isZero();
-    }).andRespond(withSuccess(modelResponse(ChatTestSupport.analyze(arguments)),
-        MediaType.APPLICATION_JSON));
-    var calculation = switch (operation) {
-      case "SUM" -> "Partial total";
-      case "AVG" -> "Average";
-      case "MIN" -> "Minimum";
-      case "MAX" -> "Maximum";
-      default -> throw new AssertionError("Unexpected test calculation");
-    };
-    String explanation = calculation + " for " + Metric.fromField(field).orElseThrow().meaning()
-        + ": " + expectedValue + " " + unit + ". Coverage: 3 of 7 days with numeric data"
-        + " (1 missing summary day, 1 absent field, 1 null reading, 1 invalid reading,"
-        + " 1 recorded zero).\nPeriod: 2026-11-09 through 2026-11-15 (inclusive).";
-    server.expect(requestTo("http://ollama:11434/api/chat")).andExpect(request -> {
-      var body = json.readTree(((MockClientHttpRequest) request).getBodyAsString());
-      assertModelOptions(body);
-      assertThat(body.get("messages").size()).isEqualTo(3);
-      assertThat(body.at("/format").isMissingNode() || body.at("/format").isNull()).isTrue();
-      assertThat(body.at("/messages/1/content").asText()).isEqualTo(question);
-      assertThat(body.at("/tools").size()).isZero();
-      assertThat(body.at("/messages/2/role").asText()).isEqualTo("system");
-      var content = body.at("/messages/2/content").asText();
-      var data = json.readTree(content.substring(content.indexOf('\n') + 1));
-      assertThat(data.has("question")).isFalse();
-      assertThat(data.get("aggregation").asText()).isEqualTo(operation);
-      assertThat(data.at("/dateRange/startDate").asText()).isEqualTo("2026-11-09");
-      assertThat(data.at("/metrics/0/metric").asText()).isEqualTo(field);
-      assertThat(data.at("/metrics/0/value").decimalValue()).isEqualByComparingTo(expectedValue);
-      assertThat(data.at("/metrics/0/unit").asText()).isEqualTo(unit);
-      assertThat(data.at("/metrics/0/coverage/invalidTypeDays").asInt()).isEqualTo(1);
-      assertThat(data.at("/metrics/0/coverage/complete").asBoolean()).isFalse();
-      assertThat(data.toString()).doesNotContain("profileId", "user_profile_id", "payload");
-    }).andRespond(withSuccess(modelResponse(explanation), MediaType.APPLICATION_JSON));
+  @Test
+  void answersAnOrdinaryQuestionWithoutCallingTools() {
+    var chat = service(summary, sleep, prompt -> {
+      modelCalls.incrementAndGet();
+      assertThat(prompt.getSystemMessage().getText()).contains("2026-11-16", "Europe/Oslo", "31");
+      assertThat(((ToolCallingChatOptions) prompt.getOptions()).getToolCallbacks())
+          .extracting(callback -> callback.getToolDefinition().name())
+          .containsExactlyInAnyOrder("get_sleep_data", "get_daily_summary_data", "get_movement_data",
+              "get_heart_rate_data", "get_calories_data", "get_stress_data", "get_body_battery_data");
+      return response("A mile is about 1.61 kilometres.");
+    });
 
-    mvc().perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
-            .content(json.writeValueAsString(Map.of("message", question))))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.answer").value(explanation))
-        .andExpect(jsonPath("$.startDate").value("2026-11-09"))
-        .andExpect(jsonPath("$.endDate").value("2026-11-15"));
-    server.verify();
+    assertThat(chat.answer("What is a mile?"))
+        .isEqualTo(new ChatAnswer("A mile is about 1.61 kilometres.", null, null));
+    assertThat(modelCalls).hasValue(1);
+    verifyNoInteractions(summary, sleep);
   }
 
   @ParameterizedTest
-  @CsvSource({
-      "Do days with more physical activity tend to be followed by longer sleep?, "
-          + "Garmin chat can summarize individual metrics over a period. "
-          + "It cannot determine relationships between metrics.",
-      "Average resting heart rate?, Which time period should I use?",
-      "How productively did I work yesterday?, "
-          + "'Do you mean work productivity, physical activity, or something else?'"
-  })
-  void answersWithoutDatabaseAccessWhenOllamaDoesNotCallATool(String question, String answer)
-      throws Exception {
-    String decision = question.contains("followed by") ? ChatTestSupport.unsupported("RELATIONSHIP")
-        : ChatTestSupport.clarify(question.contains("productively") ? "GOAL" : "PERIOD", answer);
-    server.expect(requestTo("http://ollama:11434/api/chat"))
-        .andRespond(withSuccess(modelResponse(decision), MediaType.APPLICATION_JSON));
-    mvc().perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
-            .content(json.writeValueAsString(Map.of("message", question))))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.answer").value(answer))
-        .andExpect(jsonPath("$.startDate").value(org.hamcrest.Matchers.nullValue()))
-        .andExpect(jsonPath("$.endDate").value(org.hamcrest.Matchers.nullValue()));
-    verifyNoInteractions(jdbc);
-    server.verify();
+  @CsvSource({"true, You took zero steps.", "false, No steps were recorded for that date."})
+  void distinguishesZeroFromNoRecords(boolean hasRecord, String answer) {
+    when(summary.findMovementByPeriod(PROFILE, YESTERDAY, YESTERDAY))
+        .thenReturn(hasRecord ? List.of(zeroSteps()) : List.of());
+
+    var chat = service(summary, sleep, prompt -> {
+      if (modelCalls.incrementAndGet() == 1) {
+        return toolCalls(tool("get_movement_data", DATES));
+      }
+      var readings = JSON.readTree(results(prompt).getFirst().responseData());
+      if (hasRecord) {
+        assertThat(readings.at("/0/data/steps/value").decimalValue()).isEqualByComparingTo("0");
+        assertThat(readings.at("/0/data/steps/goal").isNull()).isTrue();
+      } else {
+        assertThat(readings.isArray()).isTrue();
+        assertThat(readings.isEmpty()).isTrue();
+      }
+      return response(answer);
+    });
+
+    var date = hasRecord ? YESTERDAY : null;
+    assertThat(chat.answer("Steps yesterday?")).isEqualTo(new ChatAnswer(answer, date, date));
+    assertThat(modelCalls).hasValue(2);
+    verify(summary).findMovementByPeriod(PROFILE, YESTERDAY, YESTERDAY);
+    verifyNoMoreInteractions(summary);
+    verifyNoInteractions(sleep);
   }
 
-  private static void assertModelOptions(JsonNode body) {
-    assertThat(body.at("/model").asText()).isEqualTo("synthetic-model");
-    assertThat(body.at("/options/num_ctx").asInt()).isEqualTo(8192);
-    assertThat(body.at("/options/num_predict").asInt()).isEqualTo(1024);
-    assertThat(body.at("/options/num_gpu").asInt(-1)).isZero();
-    assertThat(body.at("/options/temperature").asDouble(-1)).isZero();
+  @Test
+  void answersAfterReceivingBothMovementAndSleepResults() {
+    when(summary.findMovementByPeriod(PROFILE, YESTERDAY, YESTERDAY))
+        .thenReturn(List.of(zeroSteps()));
+    var payload = JSON.readValue("{\"sleepTimeSeconds\":28800}", GarminSleepPayload.class);
+    when(sleep.findByPeriod(PROFILE, YESTERDAY, YESTERDAY))
+        .thenReturn(List.of(new GarminSleepRecord(YESTERDAY, payload)));
+
+    var chat = service(summary, sleep, prompt -> {
+      if (modelCalls.incrementAndGet() == 1) {
+        return toolCalls(tool("get_movement_data", DATES), tool("get_sleep_data", DATES));
+      }
+      assertThat(results(prompt)).extracting(ToolResponseMessage.ToolResponse::name)
+          .containsExactly("get_movement_data", "get_sleep_data");
+      assertThat(results(prompt).getLast().responseData()).contains("28800");
+      return response("Garmin recorded zero steps and eight hours of sleep.");
+    });
+
+    assertThat(chat.answer("How much did I walk and sleep yesterday?").answer())
+        .isEqualTo("Garmin recorded zero steps and eight hours of sleep.");
+    assertThat(modelCalls).hasValue(2);
+    verify(summary).findMovementByPeriod(PROFILE, YESTERDAY, YESTERDAY);
+    verify(sleep).findByPeriod(PROFILE, YESTERDAY, YESTERDAY);
+    verifyNoMoreInteractions(summary, sleep);
   }
 
-  private static void assertRoutingBranch(JsonNode branch,
-      String... fields) {
-    assertThat(branch.get("additionalProperties").asBoolean()).isFalse();
-    assertThat(branch.at("/properties/route/enum/0").asText()).isEqualTo(fields[0]);
-    var required = new ArrayList<>(List.of(fields));
-    required.set(0, "route");
-    assertThat(branch.get("required")).map(field -> field.asText()).containsExactlyElementsOf(
-        required);
-    assertThat(branch.get("properties").propertyNames())
-        .containsExactlyInAnyOrderElementsOf(required);
+  @ParameterizedTest
+  @CsvSource({"get_movement_data,2026-11-17,2026-11-17,no later than today",
+      "get_sleep_data,2026-11-16,2026-11-15,no later than today",
+      "get_sleep_data,2026-11-99,2026-11-15,YYYY-MM-DD",
+      "get_movement_data,2026-01-01,2026-11-15,at most 31"})
+  void invalidToolDatesNeverReachRepositories(
+      String name, String start, String end, String validation) {
+    var chat = service(summary, sleep, prompt -> {
+      if (modelCalls.incrementAndGet() == 1) {
+        return toolCalls(tool(name, """
+            {"startDate":"%s","endDate":"%s"}
+            """.formatted(start, end)));
+      }
+      assertThat(results(prompt).getFirst().responseData()).contains(validation);
+      return response("Please choose a valid date range.");
+    });
+
+    assertThat(chat.answer("Readings for this period?"))
+        .isEqualTo(new ChatAnswer("Please choose a valid date range.", null, null));
+    assertThat(modelCalls).hasValue(2);
+    verifyNoInteractions(summary, sleep);
   }
 
-  private String modelResponse(String content) throws Exception {
-    return json.writeValueAsString(Map.of("model", "synthetic-model", "done", true,
-        "message", Map.of("role", "assistant", "content", content)));
+  @Test
+  void rejectsAnUnregisteredToolWithoutLoadingDataOrRunningAnotherModelTurn() {
+    var chat = service(summary, sleep, prompt -> {
+      modelCalls.incrementAndGet();
+      return toolCalls(tool("arbitrary_query", "{}"));
+    });
+
+    assertThatThrownBy(() -> chat.answer("Readings?")).isInstanceOf(IllegalStateException.class);
+    assertThat(modelCalls).hasValue(1);
+    verifyNoInteractions(summary, sleep);
   }
 
-  private MockMvc mvc() throws Exception {
-    var repository = new DailySummaryRepositoryPostgresImpl(jdbc,
-        new ClassPathResource("sql/daily-summaries.sql"),
-        new ClassPathResource("sql/metric-aggregation.sql"), ChatTestSupport.PROPERTIES);
-    var model = OllamaChatModel.builder().ollamaApi(OllamaApi.builder()
-        .baseUrl("http://ollama:11434").restClientBuilder(client).build())
-        .options(OllamaChatOptions.builder().model("synthetic-model")
-            .numCtx(8192).numGPU(0).temperature(0.0).build()).build();
-    var service = ChatTestSupport.service(repository, model);
-    return MockMvcBuilders.standaloneSetup(new GarminChatController(service))
-        .setControllerAdvice(new ChatExceptionHandler())
-        .setMessageConverters(new JacksonJsonHttpMessageConverter(json.rebuild())).build();
+  private static List<ToolResponseMessage.ToolResponse> results(Prompt prompt) {
+    assertThat(prompt.getInstructions().getLast()).isInstanceOf(ToolResponseMessage.class);
+    return ((ToolResponseMessage) prompt.getInstructions().getLast()).getResponses();
+  }
+
+  private static GarminDailySummarySectionRecord<Movement> zeroSteps() {
+    return new GarminDailySummarySectionRecord<>(YESTERDAY,
+        new Movement(new MovementValue(null, BigDecimal.ZERO, null), null, null, null));
   }
 }

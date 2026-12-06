@@ -23,23 +23,16 @@ Inference uses CPU, one loaded model, one concurrent inference and one queued
 request. Requests/limits/model are configurable. Keep the configured context
 within the selected model's supported window and available memory.
 
-The chain uses Ollama's [native structured output](https://docs.ollama.com/capabilities/structured-outputs)
-for intent extraction. `OllamaChatConfiguration` applies the intent schema,
-response token limit, and disabled tool execution. The prompt factory
-assembles instructions, user text and evidence. Intent and explanation
-share the configured Spring AI model today. Their executor beans are
-wired by task.
-
-CPU inference can take time even with compact evidence. A supported question
-usually uses one turn for intent and one for explanation. Each stage permits
-one optional revision. All turns, the capability check and database work share
-the existing backend deadline. Helm sets the frontend proxy timeout 30 seconds
-above that deadline.
+The configured Ollama model must support tool calling. Spring AI sends the seven
+Garmin tool definitions and loops over model replies that request tools. A
+direct answer uses one inference call. A question with tool calls uses at least
+two. The capability check, model turns and database reads share a single
+request deadline. Helm sets the frontend proxy timeout 30 seconds above it.
 
 Direct backend runs configure the HTTP read timeout with
 `OLLAMA_REQUEST_TIMEOUT` (default `300s`) and the independent application
 deadline with `GARMIN_CHAT_EXECUTION_TIMEOUT` (default `660s`). If you override
-the transport timeout, allow time for the expected turns, revisions, capability checks and SQL in
+the transport timeout, allow time for the expected turns, capability checks and SQL in
 the application deadline. Set any external proxy timeout above the application
 deadline. Timeouts return HTTP 503 with a retry hint.
 
@@ -60,14 +53,12 @@ The `/actuator/health/ollamaModel` endpoint checks `/api/show` to determine
 whether Ollama can inspect the configured model. The `model` and
 `initialization` fields remain available. A nonempty capability list without
 `completion` marks the model incompatible. Missing or empty metadata leaves
-compatibility unknown and still permits a request. Tool-calling support is
-irrelevant to this chain. An unavailable or explicitly incompatible model
-returns HTTP 503 with `Retry-After: 10`.
+compatibility unknown and still permits a request. An unavailable or explicitly
+incompatible model returns HTTP 503 with a retry hint.
 
-The metadata check does not run inference or verify native schema behavior.
-Use the [opt-in Ollama smoke test](testing.md#live-ollama-structured-output)
-for a real structured generation. Production responses still have to pass
-strict parsing and deterministic validation.
+The [opt-in Ollama smoke test](testing.md#live-ollama-tool-calling) checks
+whether the configured model can call the movement tool and answer from
+synthetic readings.
 
 ## Sources of truth
 

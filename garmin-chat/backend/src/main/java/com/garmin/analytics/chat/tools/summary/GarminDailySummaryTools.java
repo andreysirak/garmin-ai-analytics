@@ -1,5 +1,6 @@
 package com.garmin.analytics.chat.tools.summary;
 
+import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryRecord;
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload;
 import com.garmin.analytics.chat.model.summary.GarminDailySummarySectionRecord;
@@ -35,7 +36,8 @@ public class GarminDailySummaryTools {
       LocalDate startDate,
       @ToolParam(description = "Last calendar date YYYY-MM-DD, inclusive, no later than today.")
       LocalDate endDate) {
-    return service.getDailySummaryData(startDate, endDate);
+    return ChatExecutionContext.read(() -> service.getDailySummaryData(startDate, endDate),
+        GarminDailySummaryRecord::calendarDate);
   }
   @Tool(name = "get_movement_data",
       description = "Retrieve recorded Garmin Movement readings only, for an inclusive "
@@ -46,7 +48,8 @@ public class GarminDailySummaryTools {
       @ToolParam(description = "Start date YYYY-MM-DD, inclusive.") LocalDate startDate,
       @ToolParam(description = "End date YYYY-MM-DD, inclusive, no later than today.")
       LocalDate endDate) {
-    return service.getMovementData(startDate, endDate);
+    return ChatExecutionContext.read(() -> service.getMovementData(startDate, endDate),
+        row -> row.data() == null ? null : row.calendarDate());
   }
 
   @Tool(name = "get_heart_rate_data",
@@ -58,7 +61,8 @@ public class GarminDailySummaryTools {
       @ToolParam(description = "Start date YYYY-MM-DD, inclusive.") LocalDate startDate,
       @ToolParam(description = "End date YYYY-MM-DD, inclusive, no later than today.")
       LocalDate endDate) {
-    return service.getHeartRateData(startDate, endDate);
+    return ChatExecutionContext.read(() -> service.getHeartRateData(startDate, endDate),
+        row -> row.data() == null ? null : row.calendarDate());
   }
 
   @Tool(name = "get_calories_data",
@@ -70,7 +74,8 @@ public class GarminDailySummaryTools {
       @ToolParam(description = "Start date YYYY-MM-DD, inclusive.") LocalDate startDate,
       @ToolParam(description = "End date YYYY-MM-DD, inclusive, no later than today.")
       LocalDate endDate) {
-    return service.getCaloriesData(startDate, endDate);
+    return ChatExecutionContext.read(() -> service.getCaloriesData(startDate, endDate),
+        row -> row.data() == null ? null : row.calendarDate());
   }
 
   @Tool(name = "get_stress_data",
@@ -82,7 +87,8 @@ public class GarminDailySummaryTools {
       @ToolParam(description = "Start date YYYY-MM-DD, inclusive.") LocalDate startDate,
       @ToolParam(description = "End date YYYY-MM-DD, inclusive, no later than today.")
       LocalDate endDate) {
-    return service.getStressData(startDate, endDate);
+    return ChatExecutionContext.read(() -> service.getStressData(startDate, endDate),
+        row -> row.data() == null ? null : row.calendarDate());
   }
 
   @Tool(name = "get_body_battery_data",
@@ -94,6 +100,7 @@ public class GarminDailySummaryTools {
       @ToolParam(description = "Start date YYYY-MM-DD, inclusive.") LocalDate startDate,
       @ToolParam(description = "End date YYYY-MM-DD, inclusive, no later than today.")
       LocalDate endDate) {
-    return service.getBodyBatteryData(startDate, endDate);
+    return ChatExecutionContext.read(() -> service.getBodyBatteryData(startDate, endDate),
+        row -> row.data() == null ? null : row.calendarDate());
   }
 }

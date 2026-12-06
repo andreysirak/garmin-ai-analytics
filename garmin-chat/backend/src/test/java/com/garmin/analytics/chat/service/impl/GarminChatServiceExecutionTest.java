@@ -1,22 +1,23 @@
 package com.garmin.analytics.chat.service.impl;
 
-import static com.garmin.analytics.chat.support.ChatTestSupport.PROPERTIES;
-import static com.garmin.analytics.chat.support.ChatTestSupport.WEEK;
-import static com.garmin.analytics.chat.support.ChatTestSupport.clarify;
+import static com.garmin.analytics.chat.support.ChatTestSupport.DATES;
+import static com.garmin.analytics.chat.support.ChatTestSupport.YESTERDAY;
 import static com.garmin.analytics.chat.support.ChatTestSupport.response;
-import static com.garmin.analytics.chat.support.ChatTestSupport.result;
-import static com.garmin.analytics.chat.support.ChatTestSupport.routed;
 import static com.garmin.analytics.chat.support.ChatTestSupport.service;
+import static com.garmin.analytics.chat.support.ChatTestSupport.tool;
+import static com.garmin.analytics.chat.support.ChatTestSupport.toolCalls;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.garmin.analytics.chat.ai.model.ChatModelAvailability;
 import com.garmin.analytics.chat.execution.exception.ChatRequestInterruptedException;
 import com.garmin.analytics.chat.execution.exception.ChatRequestTimeoutException;
-import com.garmin.analytics.chat.support.ChatTestSupport.AggregationLoader;
+import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
+import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
@@ -36,10 +37,6 @@ import org.springframework.web.client.RestClient;
 
 class GarminChatServiceExecutionTest {
 
-  private static final AggregationLoader NO_READINGS = query -> {
-    throw new AssertionError("Routing must finish before loading readings");
-  };
-
   @Test
   void interruptingTheCallerCancelsTheJdkExchangeAndPreservesInterruptStatus() throws Exception {
     var exchange = new CompletableFuture<HttpResponse<InputStream>>();
@@ -55,7 +52,7 @@ class GarminChatServiceExecutionTest {
     var factory = new JdkClientHttpRequestFactory(http);
     factory.setReadTimeout(Duration.ofSeconds(20));
     var client = RestClient.builder().requestFactory(factory).build();
-    var chat = service(NO_READINGS, prompt ->
+    var chat = service(prompt ->
         response(client.get().uri("http://synthetic.invalid").retrieve().body(String.class)));
     var caller = new FutureTask<Void>(() -> {
       assertThatThrownBy(() -> chat.answer("Question"))
@@ -80,19 +77,22 @@ class GarminChatServiceExecutionTest {
   void cancellationRemainsVisibleAfterJdbcConsumesTheInterrupt() throws Exception {
     var worker = new CompletableFuture<Thread>();
     var interrupted = new CountDownLatch(1);
-    var explanationCalls = new AtomicInteger();
-    var chat = service((AggregationLoader) query -> {
+    var calls = new AtomicInteger();
+    var summary = mock(GarminDailySummaryRepository.class);
+    var sleep = mock(GarminSleepRepository.class);
+    when(summary.findMovementByPeriod(123L, YESTERDAY, YESTERDAY)).thenAnswer(invocation -> {
       worker.complete(Thread.currentThread());
       try {
         new CountDownLatch(1).await(5, TimeUnit.SECONDS);
       } catch (InterruptedException consumed) {
         interrupted.countDown();
       }
-      return List.of(result(query, "123"));
-    }, routed(WEEK, prompt -> {
-      explanationCalls.incrementAndGet();
-      return response("Late explanation");
-    }));
+      return List.of();
+    });
+    var chat = service(summary, sleep, prompt -> {
+      assertThat(calls.incrementAndGet()).isEqualTo(1);
+      return toolCalls(tool("get_movement_data", DATES), tool("get_sleep_data", DATES));
+    });
 
     var caller = new FutureTask<>(() -> chat.answer("Question"));
     var callerThread = Thread.startVirtualThread(caller);
@@ -107,7 +107,8 @@ class GarminChatServiceExecutionTest {
         .hasCauseInstanceOf(ChatRequestInterruptedException.class);
     assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
     assertThat(workerThread.join(Duration.ofSeconds(5))).isTrue();
-    assertThat(explanationCalls.get()).isZero();
+    assertThat(calls).hasValue(1);
+    verifyNoInteractions(sleep);
   }
 
   @Test
@@ -115,7 +116,8 @@ class GarminChatServiceExecutionTest {
     var worker = new CompletableFuture<Thread>();
     var interrupted = new CountDownLatch(1);
     var release = new CountDownLatch(1);
-    var chat = service(NO_READINGS, prompt -> {
+    var chat = service(mock(GarminDailySummaryRepository.class),
+        mock(GarminSleepRepository.class), prompt -> {
       worker.complete(Thread.currentThread());
       while (true) {
         try {
@@ -125,8 +127,8 @@ class GarminChatServiceExecutionTest {
           interrupted.countDown();
         }
       }
-      return response(clarify("METRIC", "Which metric?"));
-    }, () -> ChatModelAvailability.Status.AVAILABLE, PROPERTIES, Duration.ofSeconds(2));
+      return response("Which metric?");
+    }, () -> ChatModelAvailability.Status.AVAILABLE, Duration.ofSeconds(2));
 
     var caller = new FutureTask<>(() -> chat.answer("Question"));
     Thread.startVirtualThread(caller);
@@ -148,7 +150,7 @@ class GarminChatServiceExecutionTest {
     var runtime = new IllegalStateException("Synthetic worker failure");
     var error = new AssertionError("Synthetic worker error");
     var workerId = new AtomicReference<String>();
-    var chat = service(NO_READINGS, prompt -> {
+    var chat = service(prompt -> {
       workerId.set(MDC.get("chatRequestId"));
       if (prompt.getUserMessage().getText().equals("Runtime failure")) {
         throw runtime;

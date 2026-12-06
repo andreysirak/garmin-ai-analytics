@@ -4,6 +4,9 @@ The standalone Java 25 runner evaluates the public Garmin Chat HTTP API or an
 installed Ollama model. It uses Maven, Jackson and the JDK HTTP client. The
 framework has no dependency on the Garmin Chat backend, Spring Boot or Spring AI.
 
+Model-mode fixtures replay the earlier fixed chat workflow. Application mode
+captures the current HTTP response from an isolated synthetic deployment.
+
 The versioned suite contains 23 synthetic scenarios. There are eight routing
 regressions, twelve explanation regressions and three routing holdouts.
 [Case catalogue](TEST-CASES.md) · [Technical reference](REFERENCE.md)

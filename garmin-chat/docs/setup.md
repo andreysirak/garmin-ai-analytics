@@ -1,7 +1,7 @@
 # Set up and run Garmin chat
 
 Follow this guide after the [local PostgreSQL/Airflow setup](../../docs/getting-started.md)
-and a successful daily-summary load. Run all commands from the repository root.
+and successful daily-summary and sleep loads. Run all commands from the repository root.
 The reader login, saved private credentials and Kubernetes Secret must agree
 before running `make chat-up`.
 
@@ -10,7 +10,8 @@ before running `make chat-up`.
 ## Configuration and prerequisites
 
 Use the existing single-node `kind-garmin-ai-analytics` context, analytics
-PostgreSQL and `staging.stg_garmin_daily_summary` with backfilled data. kind's
+PostgreSQL with backfilled `staging.stg_garmin_daily_summary_v2` and
+`staging.stg_garmin_sleep` data. kind's
 `standard` storage class must be available. Install Docker, kind, Helm, kubectl
 and Python. Docker builds provide Java 25 and Node; local Java/Node are needed
 only for the [offline checks](testing.md#offline-verification).
@@ -34,10 +35,17 @@ psql -X -h 127.0.0.1 -p 5432 -U garmin_analytics -d garmin_analytics -W \
 ```
 
 The script grants `garmin_chat_reader` only CONNECT, schema USAGE and SELECT on
-the daily-summary table. Read-only transactions are its default; Hikari also
-marks connections read-only. The script prompts for a password using `\password`
-and fails if the role already exists. Reuse an existing working login instead
-of rerunning role creation. Homebrew libpq provides `psql` on macOS.
+the two staging tables. The role and its Hikari connections default to read-only
+transactions. The script prompts for a password using `\password`. Homebrew
+libpq provides `psql` on macOS.
+
+For an existing reader, apply the table grants as an administrator after staging
+exists.
+
+```sql
+GRANT SELECT ON TABLE staging.stg_garmin_daily_summary_v2, staging.stg_garmin_sleep
+TO garmin_chat_reader;
+```
 
 In the existing mode-0600 `config/credentials.local.json`, preserve all entries
 and add `postgresql.garmin_chat_reader_password` and a **positive JSON integer**

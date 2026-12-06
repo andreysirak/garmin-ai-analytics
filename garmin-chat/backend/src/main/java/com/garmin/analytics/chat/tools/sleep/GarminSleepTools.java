@@ -1,5 +1,6 @@
 package com.garmin.analytics.chat.tools.sleep;
 
+import com.garmin.analytics.chat.execution.ChatExecutionContext;
 import com.garmin.analytics.chat.model.sleep.GarminSleepRecord;
 import com.garmin.analytics.chat.service.sleep.GarminSleepService;
 import java.time.LocalDate;
@@ -33,6 +34,7 @@ public class GarminSleepTools {
       LocalDate startDate,
       @ToolParam(description = "Last Garmin calendar date, YYYY-MM-DD, inclusive, no later than today.")
       LocalDate endDate) {
-    return sleepService.getSleepData(startDate, endDate);
+    return ChatExecutionContext.read(() -> sleepService.getSleepData(startDate, endDate),
+        GarminSleepRecord::calendarDate);
   }
 }

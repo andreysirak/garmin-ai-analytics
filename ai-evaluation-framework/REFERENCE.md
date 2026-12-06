@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | Standalone unit tests | Dataset, arithmetic oracle, deterministic graders, review and comparison | `make chat-eval-test` |
 | Standalone adapter tests | Public HTTP request/response, simulated Ollama, capture workflow and transport bounds | `make chat-eval-test` |
-| Backend component tests | Production prompts and schema, strict routing, date/metric validation and advisors | `make chat-eval-component-test` |
-| Backend AI flow integration | Controller, routing, synthetic SQL evidence and explanation with fake model responses | `make chat-eval-component-test` |
+| Backend component tests | Tool definitions, date/profile validation and per-turn diagnostics | `make chat-eval-component-test` |
+| Backend AI flow integration | Controller and Spring AI tool calls with synthetic readings and fake model responses | `make chat-eval-component-test` |
 | Black-box E2E | Public chatbot HTTP on an isolated synthetic deployment | `make chat-eval-application` |
 | Model evaluation | Versioned prompt and evidence fixtures sent directly to an installed Ollama model | `make chat-eval-model` |
 | AI quality evaluation | Exact deterministic checks and explicit human adjudication of prose | Capture, then `review` and `compare` |
@@ -116,16 +116,10 @@ operational errors and skips.
 
 ## SQL and application path
 
-`make chat-eval-sql-test` runs the existing PostgreSQL integration checks for
-all 15 supported metric/operation pairs, coverage and the configured reader.
-Supply the existing `GARMIN_CHAT_TEST_DB_*` environment variables for an
-isolated database. The target requires an explicit URL. The tests use synthetic
-CTEs and do not write personal records.
-
 The application runner neither seeds the synthetic database nor sets the
 deployment clock or model. Align the deployment with the frozen reference
 period and record its configuration independently. A successful HTTP exchange
-alone cannot establish route, SQL behavior or factual accuracy.
+alone cannot establish tool selection, SQL behavior or factual accuracy.
 
 The [historical controlled evaluation](../docs/evaluations/2026-11-19-garmin-chat/README.md)
 remains available as context. Use a fresh Java capture for a format v2 baseline.

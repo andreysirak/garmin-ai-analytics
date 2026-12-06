@@ -14,7 +14,7 @@ public interface ChatModelAvailability {
     }
   }
 
-  /** Metadata about accessibility and text generation. Native schema support is verified separately. */
+  /** Metadata about accessibility and text generation. */
   enum Status {
     AVAILABLE, CAPABILITIES_UNKNOWN, UNAVAILABLE, TEXT_GENERATION_UNSUPPORTED
   }

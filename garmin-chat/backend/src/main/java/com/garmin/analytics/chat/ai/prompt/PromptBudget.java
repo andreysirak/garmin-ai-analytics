@@ -16,21 +16,24 @@ public class PromptBudget {
   private final GarminChatProperties garminChatProperties;
 
   public PromptBudget(GarminChatProperties garminChatProperties) {
-    if ((long) garminChatProperties.responseTokens() + TEMPLATE_ALLOWANCE >= garminChatProperties.contextTokens()) {
+    if ((long) garminChatProperties.responseTokens() + TEMPLATE_ALLOWANCE
+        >= garminChatProperties.contextTokens()) {
       throw new IllegalArgumentException(
           "Context must exceed response reserve plus template allowance");
     }
     this.garminChatProperties = garminChatProperties;
   }
 
-  public boolean fits(Prompt prompt, int structuredOutputBytes) {
-    long estimate = (long) garminChatProperties.responseTokens() + TEMPLATE_ALLOWANCE
-        + structuredOutputBytes;
+  public boolean fits(Prompt prompt) {
+    long estimate = (long) garminChatProperties.responseTokens() + TEMPLATE_ALLOWANCE;
     if (prompt.getOptions() instanceof ToolCallingChatOptions options
         && options.getToolCallbacks() != null) {
       for (var callback : options.getToolCallbacks()) {
         var tool = callback.getToolDefinition();
-        estimate += bytes(tool.name()) + bytes(tool.description()) + bytes(tool.inputSchema());
+        // Estimate the fixed English and JSON definitions at three bytes per token.
+        int definitionBytes = bytes(tool.name()) + bytes(tool.description())
+            + bytes(tool.inputSchema());
+        estimate += (definitionBytes + 2L) / 3;
       }
     }
     for (var message : prompt.getInstructions()) {
@@ -48,8 +51,8 @@ public class PromptBudget {
     return estimate <= garminChatProperties.contextTokens();
   }
 
-  // Conservative UTF-8 byte estimate for the configured local model and prompt format.
-  private long bytes(String value) {
+  // Use UTF-8 bytes as a conservative estimate for variable content.
+  private int bytes(String value) {
     return value == null ? 0 : value.getBytes(StandardCharsets.UTF_8).length;
   }
 }

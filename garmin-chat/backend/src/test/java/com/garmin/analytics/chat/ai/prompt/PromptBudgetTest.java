@@ -14,41 +14,33 @@ import org.springframework.ai.chat.prompt.Prompt;
 class PromptBudgetTest {
 
   @Test
-  void includesTheSystemPromptQuestionJsonResponseReserveAndTemplateAllowance() {
+  void includesTheSystemPromptQuestionResponseReserveAndTemplateAllowance() {
     var budget = budget(4096, 1024);
     var fits = new Prompt(List.of(new SystemMessage("s".repeat(200)),
         new UserMessage("q".repeat(100) + "j".repeat(2200))));
     var over = new Prompt(List.of(new SystemMessage("s".repeat(300)),
         new UserMessage("q".repeat(100) + "j".repeat(2200))));
-    assertThat(budget.fits(fits, 0)).isTrue();
-    assertThat(budget.fits(over, 0)).isFalse();
+    assertThat(budget.fits(fits)).isTrue();
+    assertThat(budget.fits(over)).isFalse();
   }
 
   @Test
   void reservesResponseSpaceEvenWhenInputAloneFitsTheContext() {
-    assertThat(budget(4096, 1024).fits(new Prompt("x".repeat(3000)), 0)).isFalse();
+    assertThat(budget(4096, 1024).fits(new Prompt("x".repeat(3000)))).isFalse();
   }
 
   @Test
   void handlesTheExactBudgetBoundaryConservatively() {
     var budget = budget(4096, 1024);
-    assertThat(budget.fits(new Prompt("x".repeat(2560)), 0)).isTrue();
-    assertThat(budget.fits(new Prompt("x".repeat(2561)), 0)).isFalse();
+    assertThat(budget.fits(new Prompt("x".repeat(2560)))).isTrue();
+    assertThat(budget.fits(new Prompt("x".repeat(2561)))).isFalse();
   }
 
   @Test
   void countsUtf8BytesSoNonLatinTextIsNotUnderestimated() {
     var budget = budget(2048, 512);
-    assertThat(budget.fits(new Prompt("a".repeat(600)), 0)).isTrue();
-    assertThat(budget.fits(new Prompt("漢".repeat(600)), 0)).isFalse();
-  }
-
-  @Test
-  void reservesSpaceForTheConfiguredStructuredOutputSchema() {
-    var budget = budget(4096, 1024);
-    var prompt = new Prompt("x".repeat(2500));
-    assertThat(budget.fits(prompt, 60)).isTrue();
-    assertThat(budget.fits(prompt, 61)).isFalse();
+    assertThat(budget.fits(new Prompt("a".repeat(600)))).isTrue();
+    assertThat(budget.fits(new Prompt("漢".repeat(600)))).isFalse();
   }
 
   @Test

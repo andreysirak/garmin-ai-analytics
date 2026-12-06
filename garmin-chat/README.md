@@ -4,60 +4,33 @@
 
 **Ask your Garmin watch.**
 
-A React chat interface for asking questions about your stored Garmin daily
-summaries. Spring Boot and Spring AI interpret supported requests, PostgreSQL
-calculates the results, and a local Ollama model explains the evidence.
+A React chat interface for questions about recorded Garmin sleep and daily
+summaries. Spring AI lets the local Ollama model retrieve readings from
+PostgreSQL and use them in its answer.
 
 [Project overview](../README.md) · [Setup and deployment](docs/setup.md) ·
 [Verification](docs/testing.md) · [Diagnostics](docs/chat-diagnostics.md)
 
-## Current status
-
-**Local demo under active development.** The implemented workflow supports
-scalar summaries of steps, resting heart rate, active calories and recorded
-daily-summary sleep duration. Natural-language routing and factual explanations
-still need improvement and live-model verification.
-
-Questions are independent: there is no conversation memory yet. After a
-clarification, resend the complete question. Sleep quality, activity/sleep
-relationships, trends and period comparisons are not supported by this flow.
-Recorded daily-summary sleep duration is not verified overnight sleep or a
-sleep-quality score.
-
 ## How it works
 
-1. Spring AI asks Ollama to extract structured intent from the question.
-2. Java validates the selection. Clarification and unsupported requests end
-   before the database. An eligible incomplete date range can be repaired once.
-3. The fixed chain runs parameterized, read-only SQL for the server-configured
-   profile and verifies the returned values, units, dates and coverage.
-4. The model generates an explanation from verified facts. Java checks the
-   claims, allows one revision if appropriate, and renders the facts itself
-   if the revision fails. No-data responses skip explanation.
+Spring AI sends the question to Ollama with seven read-only Garmin tools. Ollama
+can answer ordinary questions directly or request one or more tools. Java
+validates the dates and queries the server-configured profile. Spring AI sends
+the tool results back to Ollama for a final answer. Each request is independent.
+After a clarification, resend the complete question.
 
-See the [workflow diagram](../docs/architecture.md#garmin-chat-workflow)
-and [analytics reference](docs/analytics-reference.md) for the validation and
-deadline rules. Live Ollama evaluations measure whether the model understands
-the question and how often it produces an acceptable first response.
+See the [workflow diagram](../docs/architecture.md#garmin-chat-workflow) and
+[analytics reference](docs/analytics-reference.md).
 
 ## Supported questions and data
 
-| Data | Unit | Calculations |
-| --- | --- | --- |
-| Daily steps | steps | Total, average, minimum, maximum |
-| Resting heart rate | bpm | Average, minimum, maximum |
-| Active energy | kcal | Total, average, minimum, maximum |
-| Recorded daily-summary sleep duration | hours, converted from seconds | Total, average, minimum, maximum |
+Ask about recorded overnight sleep, movement, heart rate, calories, stress,
+Body Battery, or the full daily summary. For example, ask “How many steps did I
+take yesterday?” or “How much did I walk and sleep last night?” Dates use the
+configured timezone. “Last week” means the previous Monday through Sunday.
 
-For example, “How many steps did I take last week?” requests a supported
-calculation; “What was my average resting heart rate yesterday?” does too.
-Use a period with stored readings when checking results. The maximum query range is configurable; see the [configuration reference](docs/configuration.md). “Last week” is the previous Monday–Sunday; the
-last N days excludes today.
-
-“How productive was I?” should prompt clarification rather than silently
-substitute steps. “Do days with more physical activity tend to be followed by
-better-quality sleep?” remains an unsupported analytical goal, not a demo
-capability. The model does not yet handle every phrasing reliably.
+The model summarizes the returned readings. Verify exact totals, averages, and
+comparisons over larger ranges using a dedicated calculation.
 
 ## Runtime and technology
 
@@ -67,9 +40,9 @@ The existing kind cluster runs three single-replica Deployments in
 | Component | Responsibility |
 | --- | --- |
 | React / Nginx | Serves the production UI and proxies same-origin `/api` requests. |
-| Spring Boot / Spring AI | Validates HTTP requests, orchestrates routing/SQL/explanation and connects to internal Services. |
+| Spring Boot / Spring AI | Validates HTTP requests, runs the chat request and its tool calls and connects to internal Services. |
 | Ollama | Runs the local CPU model and caches downloaded model files on a PVC. |
-| Existing PostgreSQL | Provides daily-summary JSONB staging through a dedicated read-only login. |
+| Existing PostgreSQL | Provides sleep and daily-summary JSONB staging through a dedicated read-only login. |
 
 The backend uses Java 25, Spring JDBC, Bean Validation and Actuator; the frontend
 uses React, Vite and Nginx. A custom Helm chart manages the chat components.
@@ -80,7 +53,7 @@ and the [configuration reference](docs/configuration.md) before choosing a large
 ## Run locally
 
 1. Complete the [project installation](../docs/getting-started.md) and load
-   daily-summary records into PostgreSQL.
+   sleep and daily-summary records into PostgreSQL.
 2. Follow [chat setup](docs/setup.md): check prerequisites, create or reuse the
    read-only login, save its password and profile in private configuration, and
    create or update the Kubernetes Secret as documented.
@@ -99,20 +72,11 @@ for the separate persistence behaviour of PostgreSQL.
 
 ## Quality and evaluation
 
-Use the [verification guide](docs/testing.md) for offline backend/frontend/chart
-checks, optional read-only PostgreSQL checks and the manual application checklist.
-Synthetic fixtures and mocked model responses verify code behaviour; they do
-not measure real-model answer quality.
-
-The [controlled evaluation](../docs/evaluations/2026-11-19-garmin-chat/README.md)
-records model failures and grading caveats. The [permanent AI evaluation suite](../ai-evaluation-framework/README.md) has versioned synthetic
-cases, actual production prompt export, explicit review and baseline comparison.
-Read the [test-case catalogue](../ai-evaluation-framework/TEST-CASES.md), then run
-`make chat-eval-test` for offline checks. Use
-`make chat-eval-model EVAL_OUTPUT=data/evaluations/NEW-RUN` for real-model
-routing/explanation evaluation. Application-path captures use
-`make chat-eval-application` against an explicitly isolated synthetic deployment;
-see the suite guide for prerequisites and limitations.
+Use the [verification guide](docs/testing.md) for offline checks and a live
+Ollama smoke test with synthetic readings. The [standalone evaluation suite](../ai-evaluation-framework/README.md)
+also supports HTTP captures against isolated synthetic deployments. Its frozen
+model-mode prompts and the [November 2026 evaluation](../docs/evaluations/2026-11-19-garmin-chat/README.md)
+describe the earlier fixed workflow.
 
 ## Next steps
 
@@ -130,8 +94,8 @@ work. This chat is not a medical diagnosis or treatment service.
 | --- | --- |
 | Choose model, limits and timeouts | [Configuration reference](docs/configuration.md) |
 | Configure credentials and deploy | [Setup guide](docs/setup.md) |
-| Understand SQL, evidence and orchestration | [Analytics reference](docs/analytics-reference.md) |
-| Run offline, SQL or manual checks | [Verification guide](docs/testing.md) |
+| Understand tools and request execution | [Analytics reference](docs/analytics-reference.md) |
+| Run offline or live Ollama checks | [Verification guide](docs/testing.md) |
 | Capture a request trace | [Diagnostics](docs/chat-diagnostics.md) |
 | Contribute | [Contribution guide](../CONTRIBUTING.md) |
 
@@ -154,15 +118,15 @@ Detailed sections have moved; earlier links remain available here.
 
 <a id="analytics-selection-contract"></a>
 
-- [Analytics selection contract](docs/analytics-reference.md#analytics-selection-contract)
+- [Garmin tool inputs](docs/analytics-reference.md#garmin-tool-inputs)
 
 <a id="postgresql-aggregation"></a>
 
-- [PostgreSQL aggregation](docs/analytics-reference.md#postgresql-aggregation)
+- [PostgreSQL retrieval](docs/analytics-reference.md#daily-summary-retrieval-v2)
 
 <a id="analytics-execution-evidence-and-context-budget"></a>
 
-- [Analytics execution, evidence and context budget](docs/analytics-reference.md#analytics-execution-evidence-and-context-budget)
+- [Request execution and context budget](docs/analytics-reference.md#request-execution-and-context-budget)
 
 <a id="backend-packages"></a>
 
