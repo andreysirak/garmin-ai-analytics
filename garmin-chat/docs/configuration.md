@@ -14,7 +14,7 @@
 | `frontend.proxyReadTimeoutSeconds` | 1800 seconds, Nginx upstream read inactivity timeout |
 | `ollama.contextLength` | 8192; used by both Spring AI and Ollama |
 | `ollama.model` | `qwen3:4b-instruct-2507-q4_K_M` |
-| `ollama.resources` | CPU request 250m / limit 2; memory request 1536Mi / limit 3Gi |
+| `ollama.resources` | CPU request 250m / limit 2; memory request 1536Mi / limit 4608Mi (4.5 GiB) |
 | `database.existingSecret` | `garmin-chat-database` |
 | `database.profileIdKey` | `profile-id` |
 

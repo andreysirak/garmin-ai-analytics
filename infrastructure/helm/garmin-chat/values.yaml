@@ -40,7 +40,7 @@ ollama:
   resources:
     # Fit beside the existing Airflow/PostgreSQL requests on a 2-vCPU kind node.
     requests: {cpu: 250m, memory: 1536Mi}
-    limits: {cpu: "2", memory: 3Gi}
+    limits: {cpu: "2", memory: 4608Mi}
   persistence:
     # kind's default local-path provisioner; survives Pod replacement, not cluster deletion.
     storageClass: standard

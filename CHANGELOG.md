@@ -4,7 +4,8 @@
 
 ## Unreleased
 
-- Set Garmin Chat’s default Ollama model to `qwen3:4b-instruct-2507-q4_K_M`.
+- Set Garmin Chat’s default Ollama model to `qwen3:4b-instruct-2507-q4_K_M`
+  with a 4.5 GiB memory limit and an 8,192-token context.
 
 - Add a profile-scoped Garmin Sleep retrieval tool returning recorded JSONB measurements through JdbcClient and Jackson; summaries and analytics follow separately.
 
