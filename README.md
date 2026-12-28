@@ -49,14 +49,52 @@ The [architecture guide](docs/architecture.md) contains the current Airflow DAG 
 
 ## Run locally
 
-Start with **[Getting Started](docs/getting-started.md)** for credentials,
-local kind setup, sample data and troubleshooting. Chat runs with analytics
-PostgreSQL and Ollama. Add Airflow for Garmin ingestion. You can try Chat
-with synthetic readings without a Garmin account.
+Requires Docker, kind, kubectl, Helm, Python and psql.
+See [Getting Started](docs/getting-started.md) for installation details.
 
-Run `make help` for commands. Use `make chat-ui` to access a deployed frontend.
-Review [storage migration and rebuilds](docs/database-storage.md) before changing
-an existing installation.
+### 1. Configure credentials
+
+For a new installation:
+
+```sh
+(umask 077 && cp -n config/credentials.example.json config/credentials.local.json)
+chmod 600 config/credentials.local.json
+```
+
+Fill in the database passwords, Garmin API key and profile ID.
+For development without Garmin access, follow the
+[synthetic-data setup](docs/getting-started.md#8-contributor-development).
+Existing installations must preserve their working credentials.
+
+### 2. Start the services
+
+Run each command separately:
+
+```sh
+make kuber       # Kubernetes + Secrets
+make postgres    # Analytics PostgreSQL
+make airflow     # Optional: Airflow + metadata PostgreSQL
+make chat        # Garmin Chat + Ollama
+```
+
+Before the first `make chat`, load Garmin readings through Airflow
+or run `make chat-sample-data` on a fresh synthetic database.
+Airflow is not required for Chat when readings are already available.
+
+### 3. Open the applications
+
+```sh
+make chat-ui              # Chat: open the printed localhost URL
+make airflow-ui           # Airflow: http://localhost:8080
+make airflow-password     # Show the existing Airflow admin password
+```
+
+Keep the chat forwarding terminal open. Use `make help` for restart,
+status and maintenance commands.
+
+Database files and raw archives are host-backed. Review the
+[storage guide](docs/database-storage.md) before deleting or rebuilding
+an existing cluster.
 
 ## Technology stack
 
