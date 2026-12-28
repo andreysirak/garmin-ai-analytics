@@ -47,14 +47,29 @@ public final class LoopbackHttp implements JsonHttp, AutoCloseable {
 
     @Override
     public JsonNode exchange(String path, JsonNode payload) throws IOException, InterruptedException {
-        if (!path.matches("/[a-z/]+")) {
+        var response = exchange(payload == null ? "GET" : "POST", path, payload, null);
+        if (response.body() == null) {
+            throw new InvalidResponseException("Expected an HTTP JSON object");
+        }
+        return response.body();
+    }
+
+    Response exchange(String method, String path, JsonNode payload, String cookie)
+            throws IOException, InterruptedException {
+        if (!path.matches("/[a-z/]+") && !path.matches(
+                "/api/conversations/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(/messages)?")) {
             throw new IllegalArgumentException("Expected a fixed local API path");
+        }
+        if (!Set.of("GET", "POST", "DELETE").contains(method)) {
+            throw new IllegalArgumentException("Unsupported HTTP method");
         }
         var request = HttpRequest.newBuilder(origin.resolve(path)).timeout(timeout)
                 .header("Content-Type", "application/json");
-        if (payload != null) {
-            request.POST(HttpRequest.BodyPublishers.ofString(Json.encode(payload)));
+        if (cookie != null) {
+            request.header("Cookie", cookie);
         }
+        request.method(method, payload == null ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(Json.encode(payload)));
         var pending = client.sendAsync(request.build(), info -> {
             if (info.statusCode() < 200 || info.statusCode() >= 300) {
                 throw new java.io.UncheckedIOException(new HttpStatusException(info.statusCode()));
@@ -79,16 +94,21 @@ public final class LoopbackHttp implements JsonHttp, AutoCloseable {
             }
             throw new IOException("HTTP exchange failed", e.getCause());
         }
+        if (response.statusCode() == 204) {
+            return new Response(response.statusCode(), null, response.headers().allValues("Set-Cookie"));
+        }
         try {
             var value = Json.MAPPER.readTree(response.body());
             if (value == null || !value.isObject()) {
                 throw new InvalidResponseException("Expected an HTTP JSON object");
             }
-            return value;
+            return new Response(response.statusCode(), value, response.headers().allValues("Set-Cookie"));
         } catch (JsonProcessingException e) {
             throw new InvalidResponseException("Invalid HTTP JSON response");
         }
     }
+
+    record Response(int status, JsonNode body, List<String> cookies) {}
 
     @Override
     public void close() {

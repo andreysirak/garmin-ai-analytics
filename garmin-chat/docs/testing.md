@@ -81,12 +81,12 @@ Testcontainers may pull images on the first run.
 
 ### Local verification for #61
 
-The Java 25 offline suite passed with a mocked model. The six PostgreSQL
-tests passed on PostgreSQL 17.11 with an embedded HTTP server, including
-backend restart, owner isolation, failure recovery and concurrent requests.
-React component tests, the production frontend build and offline Helm checks
-also passed. The Colima run used explicit Testcontainers shutdown with Ryuk
-disabled after its startup timeout. No test containers remained.
+The Java 25 offline suite passed with a mocked model. Eight PostgreSQL tests
+passed on PostgreSQL 17.11 with an embedded HTTP server, including role setup,
+transaction rollback, evaluation isolation, backend restart, owner isolation,
+failure recovery and concurrent requests. React component tests, the production
+frontend build and offline Helm checks also passed. The Colima run used explicit
+Testcontainers shutdown with Ryuk disabled. No test containers remained.
 Live Ollama and browser smoke checks against a deployment were not run.
 These results verify context assembly and storage only. Follow-up answer
 quality still needs the manual checks above.

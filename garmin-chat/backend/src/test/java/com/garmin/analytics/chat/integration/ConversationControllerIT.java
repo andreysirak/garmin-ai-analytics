@@ -15,15 +15,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.garmin.analytics.chat.controller.ChatExceptionHandler;
-import com.garmin.analytics.chat.controller.GarminChatController;
+import com.garmin.analytics.chat.controller.ConversationController;
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload.Movement;
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload.MovementValue;
 import com.garmin.analytics.chat.model.summary.GarminDailySummarySectionRecord;
 import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import com.garmin.analytics.chat.service.GarminChatService;
+import com.garmin.analytics.chat.service.ConversationService;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -32,11 +34,16 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.ResourceAccessException;
 import tools.jackson.databind.json.JsonMapper;
 
-class GarminChatControllerIT {
+class ConversationControllerIT {
+
+  private static final UUID CONVERSATION = UUID.randomUUID();
+  private static final UUID OWNER = UUID.randomUUID();
+  private static final UUID REQUEST = UUID.randomUUID();
 
   @Test
   void acceptsTheExactQuestionAndReturnsAnswerAndNullDates() throws Exception {
@@ -52,8 +59,7 @@ class GarminChatControllerIT {
           ? response("Garmin recorded 0 steps.") : toolCalls(tool("get_movement_data", DATES));
     }));
 
-    mvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
-            .content("{\"message\":\"  Steps yesterday?  \"}"))
+    mvc.perform(send("{\"message\":\"  Steps yesterday?  \"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.answer").value("Garmin recorded 0 steps."))
         .andExpect(jsonPath("$.startDate").value(org.hamcrest.Matchers.nullValue()))
@@ -67,9 +73,19 @@ class GarminChatControllerIT {
     var service = mock(GarminChatService.class);
     var mvc = mvc(service);
 
-    mvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON).content(body))
+    mvc.perform(send(body))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.detail").exists());
+    org.mockito.Mockito.verifyNoInteractions(service);
+  }
+
+  @Test
+  void rejectsMissingRequestIdBeforeCallingTheService() throws Exception {
+    var service = mock(GarminChatService.class);
+    mvc(service).perform(post("/api/conversations/{id}/messages", CONVERSATION)
+            .sessionAttr("chatOwner", OWNER).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"message\":\"Steps?\"}"))
+        .andExpect(status().isBadRequest());
     org.mockito.Mockito.verifyNoInteractions(service);
   }
 
@@ -77,8 +93,7 @@ class GarminChatControllerIT {
   void returnsDirectTextWithNullableDates() throws Exception {
     var mvc = mvc(service(prompt -> response("Which dates should I check?")));
 
-    mvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
-            .content("{\"message\":\"How did I sleep?\"}"))
+    mvc.perform(send("{\"message\":\"How did I sleep?\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.answer").value("Which dates should I check?"))
         .andExpect(jsonPath("$.startDate").value(org.hamcrest.Matchers.nullValue()))
@@ -91,8 +106,7 @@ class GarminChatControllerIT {
       throw new ResourceAccessException("private model details");
     }));
 
-    mvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
-            .content("{\"message\":\"Steps?\"}"))
+    mvc.perform(send("{\"message\":\"Steps?\"}"))
         .andExpect(status().isServiceUnavailable())
         .andExpect(header().string("Retry-After", "10"))
         .andExpect(jsonPath("$.detail").value(
@@ -105,8 +119,7 @@ class GarminChatControllerIT {
       throw new IllegalStateException("private application details");
     }));
 
-    mvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
-            .content("{\"message\":\"Steps?\"}"))
+    mvc.perform(send("{\"message\":\"Steps?\"}"))
         .andExpect(status().isInternalServerError())
         .andExpect(header().doesNotExist("Retry-After"))
         .andExpect(jsonPath("$.detail").value(
@@ -120,8 +133,7 @@ class GarminChatControllerIT {
           new java.net.http.HttpTimeoutException("private transport details"));
     }));
 
-    mvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
-            .content("{\"message\":\"How did I sleep last week?\"}"))
+    mvc.perform(send("{\"message\":\"How did I sleep last week?\"}"))
         .andExpect(status().isServiceUnavailable())
         .andExpect(header().string("Retry-After", "10"))
         .andExpect(jsonPath("$.detail").value(
@@ -140,16 +152,26 @@ class GarminChatControllerIT {
       return toolCalls(tool("get_movement_data", DATES));
     }));
 
-    mvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON)
-            .content("{\"message\":\"Steps?\"}"))
+    mvc.perform(send("{\"message\":\"Steps?\"}"))
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.detail").value(
             org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("private"))));
   }
 
   private MockMvc mvc(GarminChatService service) {
-    return MockMvcBuilders.standaloneSetup(new GarminChatController(service))
+    return MockMvcBuilders.standaloneSetup(new ConversationController(mock(ConversationService.class), service))
         .setMessageConverters(new JacksonJsonHttpMessageConverter(JsonMapper.builder()))
         .setControllerAdvice(new ChatExceptionHandler()).build();
+  }
+
+  private MockHttpServletRequestBuilder send(String body) {
+    String submission = body;
+    if (body.equals("{}")) {
+      submission = "{\"requestId\":\"" + REQUEST + "\"}";
+    } else if (body.startsWith("{") && body.endsWith("}")) {
+      submission = body.substring(0, body.length() - 1) + ",\"requestId\":\"" + REQUEST + "\"}";
+    }
+    return post("/api/conversations/{id}/messages", CONVERSATION)
+        .sessionAttr("chatOwner", OWNER).contentType(MediaType.APPLICATION_JSON).content(submission);
   }
 }

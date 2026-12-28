@@ -7,11 +7,11 @@ spring:
     name: garmin-chat
   datasource:
     url: ${GARMIN_CHAT_DB_URL:jdbc:postgresql://127.0.0.1:5432/garmin_analytics}
-    username: ${GARMIN_CHAT_DB_USERNAME:garmin_chat_reader}
+    username: ${GARMIN_CHAT_DB_USERNAME:garmin_chat_app}
     password: ${GARMIN_CHAT_DB_PASSWORD}
     hikari:
-      read-only: true
-      maximum-pool-size: 2
+      schema: chat
+      maximum-pool-size: 4
       connection-timeout: 5000
   jdbc:
     template:
@@ -45,9 +45,6 @@ spring:
 
 garmin:
   history:
-    url: ${GARMIN_CHAT_HISTORY_URL:${spring.datasource.url}}
-    username: ${GARMIN_CHAT_HISTORY_USERNAME:garmin_chat_writer}
-    password: ${GARMIN_CHAT_HISTORY_PASSWORD}
     memory-tokens: ${GARMIN_CHAT_MEMORY_TOKENS:2048}
   chat:
     profile-id: ${GARMIN_CHAT_PROFILE_ID}

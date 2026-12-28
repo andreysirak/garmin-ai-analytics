@@ -1,6 +1,5 @@
 package com.garmin.analytics.chat.service.impl;
 
-import com.garmin.analytics.chat.config.ConversationMemory;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.model.ChatAnswer;
 import com.garmin.analytics.chat.service.ConversationService;
@@ -14,6 +13,7 @@ import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.model.tool.ToolCallLimitExceededException;
 import org.springframework.ai.model.tool.ToolExecutionResult;
 import org.springframework.ai.session.advisor.SessionAdvisors;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -23,28 +23,24 @@ public class GarminChatServiceImpl implements GarminChatService {
   private final GarminChatProperties properties;
   private final Clock clock;
   private final ConversationService conversations;
-  private final ConversationMemory memory;
+  private final List<Advisor> conversationAdvisors;
 
   public GarminChatServiceImpl(ChatClient garminChatClient,
       GarminChatProperties properties, Clock clock,
-      ConversationService conversations, ConversationMemory memory) {
+      ConversationService conversations,
+      @Qualifier("conversationAdvisors") List<Advisor> conversationAdvisors) {
     this.conversations = conversations;
-    this.memory = memory;
+    this.conversationAdvisors = conversationAdvisors;
     this.chatClient = garminChatClient;
     this.properties = properties;
     this.clock = clock;
   }
 
   @Override
-  public ChatAnswer answer(String question) {
-    return ask(UUID.randomUUID(), question, memory.isolatedAdvisors());
-  }
-
-  @Override
   public ChatAnswer answer(UUID owner, UUID conversation, UUID requestId, String question) {
     conversations.begin(owner, conversation, requestId);
     try {
-      var result = ask(conversation, question, memory.advisors());
+      var result = ask(question, conversation);
       conversations.complete(conversation, requestId);
       return result;
     } catch (RuntimeException failure) {
@@ -53,13 +49,13 @@ public class GarminChatServiceImpl implements GarminChatService {
     }
   }
 
-  private ChatAnswer ask(UUID id, String question, List<Advisor> advisors) {
+  private ChatAnswer ask(String question, UUID conversation) {
     var today = LocalDate.now(clock.withZone(properties.timezone()));
     var response = chatClient.prompt()
         .system(spec -> spec.param("today", today).param("timezone", properties.timezone())
             .param("maxQueryDays", properties.maxQueryDays()))
-        .advisors(advisors)
-        .advisors(SessionAdvisors.session(id.toString()))
+        .advisors(conversationAdvisors)
+        .advisors(SessionAdvisors.session(conversation.toString()))
         .user(question)
         .call()
         .chatResponse();

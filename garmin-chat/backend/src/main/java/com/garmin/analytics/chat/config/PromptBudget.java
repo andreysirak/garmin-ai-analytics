@@ -4,7 +4,6 @@ import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
-import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
 import org.springframework.ai.session.compaction.EventText;
 import org.springframework.ai.tokenizer.JTokkitTokenCountEstimator;
 import org.springframework.ai.tool.ToolCallback;
@@ -15,8 +14,10 @@ import org.springframework.web.server.ResponseStatusException;
 final class PromptBudget implements CallAdvisor {
   private static final JTokkitTokenCountEstimator TOKENS = new JTokkitTokenCountEstimator();
   private final int available;
+  private final int order;
 
-  PromptBudget(int contextLength, int outputTokens, ToolCallback[] tools) {
+  PromptBudget(int contextLength, int outputTokens, ToolCallback[] tools, int order) {
+    this.order = order;
     // Allow for the chat template and tokenizer differences (CL100K is an estimate).
     int remaining = contextLength - outputTokens - contextLength / 8;
     for (var tool : tools) {
@@ -32,7 +33,7 @@ final class PromptBudget implements CallAdvisor {
 
   @Override
   public int getOrder() {
-    return SessionMemoryAdvisor.DEFAULT_ORDER + 1;
+    return order;
   }
 
   @Override

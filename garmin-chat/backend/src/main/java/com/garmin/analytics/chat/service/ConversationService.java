@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
-@Transactional(transactionManager = "chatTransactionManager")
+@Transactional
 public class ConversationService {
   private final ConversationRepository repository;
   private final SessionService sessions;
@@ -29,6 +29,7 @@ public class ConversationService {
     return repository.create(owner, id);
   }
 
+  @Transactional(readOnly = true)
   public List<Conversation> list(UUID owner) {
     return repository.list(owner);
   }

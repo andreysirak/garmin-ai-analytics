@@ -66,12 +66,12 @@ class ChartTest(unittest.TestCase):
         backend = self.container("backend")
         for name, key in [("GARMIN_CHAT_DB_USERNAME", "username"),
                           ("GARMIN_CHAT_DB_PASSWORD", "password"),
-                          ("GARMIN_CHAT_HISTORY_USERNAME", "writer-username"),
-                          ("GARMIN_CHAT_HISTORY_PASSWORD", "writer-password"),
                           ("GARMIN_CHAT_PROFILE_ID", "profile-id")]:
             self.assertEqual(environment(backend)[name]["valueFrom"]["secretKeyRef"],
                              {"name": "garmin-chat-database", "key": key})
         self.assertFalse(any(item["kind"] == "Secret" for item in self.resources))
+        self.assertNotIn("GARMIN_CHAT_HISTORY_USERNAME", environment(backend))
+        self.assertNotIn("GARMIN_CHAT_HISTORY_PASSWORD", environment(backend))
         self.assertEqual(backend["readinessProbe"]["httpGet"]["path"], "/actuator/health/readiness")
 
     def test_cpu_inference_and_persistent_models_with_a_separate_initialization_job(self):

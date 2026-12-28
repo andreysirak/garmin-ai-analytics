@@ -7,8 +7,10 @@ import static com.garmin.analytics.chat.support.ChatTestSupport.response;
 import static com.garmin.analytics.chat.support.ChatTestSupport.tool;
 import static com.garmin.analytics.chat.support.ChatTestSupport.toolCalls;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.garmin.analytics.chat.GarminChatApplication;
+import com.garmin.analytics.chat.service.ConversationService;
 import com.zaxxer.hikari.HikariDataSource;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -25,6 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
@@ -42,15 +45,19 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.MountableFile;
 import tools.jackson.databind.JsonNode;
 
 @Tag("postgres")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ConversationPostgresIT {
-  private final PostgreSQLContainer database = new PostgreSQLContainer("postgres:17.11-bookworm");
+  private final PostgreSQLContainer database = new PostgreSQLContainer("postgres:17.11-bookworm")
+      .withDatabaseName("garmin_analytics");
   private final List<Prompt> prompts = new CopyOnWriteArrayList<>();
   private final CountDownLatch entered = new CountDownLatch(1);
   private final CountDownLatch release = new CountDownLatch(1);
@@ -64,15 +71,26 @@ class ConversationPostgresIT {
     // Colima may publish the host port after PostgreSQL reports readiness.
     Wait.forListeningPort().waitUntilReady(database);
     execute("""
-        CREATE ROLE garmin_chat_writer LOGIN PASSWORD 'synthetic';
-        CREATE ROLE garmin_chat_reader LOGIN PASSWORD 'synthetic';
         CREATE SCHEMA staging;
         CREATE TABLE staging.stg_garmin_daily_summary_v2 (
           user_profile_id bigint, calendar_date date, payload jsonb);
-        GRANT USAGE ON SCHEMA staging TO garmin_chat_reader;
-        GRANT SELECT ON staging.stg_garmin_daily_summary_v2 TO garmin_chat_reader;
+        CREATE TABLE staging.stg_garmin_sleep (user_profile_id bigint);
         """);
-    execute(Files.readString(Path.of("../sql/001-chat.sql")));
+    database.copyFileToContainer(MountableFile.forHostPath("../sql/create-app.sql"),
+        "/tmp/create-app.sql");
+    database.copyFileToContainer(MountableFile.forHostPath("../sql/001-chat.sql"),
+        "/tmp/001-chat.sql");
+    var unsafe = database.execInContainer("psql", "-X", "-v", "ON_ERROR_STOP=1",
+        "-U", database.getUsername(), "-d", database.getDatabaseName(), "-f", "/tmp/create-app.sql");
+    assertThat(unsafe.getExitCode()).isNotZero();
+    assertThat(unsafe.getStderr()).contains("excess privileges");
+    execute("REVOKE TEMPORARY ON DATABASE garmin_analytics FROM PUBLIC");
+    for (int i = 0; i < 2; i++) {
+      var setup = database.execInContainer("psql", "-X", "-v", "ON_ERROR_STOP=1",
+          "-U", database.getUsername(), "-d", database.getDatabaseName(), "-f", "/tmp/create-app.sql");
+      assertThat(setup.getExitCode()).as(setup.getStderr()).isZero();
+    }
+    execute("ALTER ROLE garmin_chat_app PASSWORD 'synthetic'");
     start();
   }
 
@@ -93,17 +111,18 @@ class ConversationPostgresIT {
         })
         .run("--server.port=0", "--server.address=127.0.0.1",
             "--spring.datasource.url=" + database.getJdbcUrl(),
-            "--spring.datasource.username=garmin_chat_reader", "--spring.datasource.password=synthetic",
-            "--garmin.history.url=" + database.getJdbcUrl(),
-            "--garmin.history.username=garmin_chat_writer", "--garmin.history.password=synthetic",
+            "--spring.datasource.username=garmin_chat_app", "--spring.datasource.password=synthetic",
             "--garmin.chat.profile-id=123", "--garmin.history.memory-tokens=8",
             "--spring.ai.ollama.base-url=http://127.0.0.1:1");
     base = "http://127.0.0.1:" + application.getEnvironment().getProperty("local.server.port")
         + "/api/conversations";
-    jdbc = application.getBean("chatJdbc", JdbcClient.class);
-    assertThat(application.getBean("dataSource", HikariDataSource.class).isReadOnly()).isTrue();
+    jdbc = application.getBean(JdbcClient.class);
+    assertThat(application.getBeansOfType(DataSource.class)).hasSize(1);
+    assertThat(application.getBeansOfType(PlatformTransactionManager.class)).hasSize(1);
+    assertThat(application.getBeansOfType(JdbcClient.class)).hasSize(1);
+    assertThat(application.getBean(HikariDataSource.class).isReadOnly()).isFalse();
     assertThat(jdbc.sql("SELECT current_user").query(String.class).single())
-        .isEqualTo("garmin_chat_writer");
+        .isEqualTo("garmin_chat_app");
   }
 
   @AfterAll
@@ -115,13 +134,70 @@ class ConversationPostgresIT {
   }
 
   @Test
-  void runtimeRolesCannotAccessOneAnothersSchemas() {
-    assertThat(jdbc.sql("SELECT has_schema_privilege('garmin_chat_reader', 'chat', 'USAGE')")
+  void applicationRoleCanReadStagingButCannotModifyItOrCreateSchemaObjects() {
+    assertThat(jdbc.sql("SELECT count(*) FROM staging.stg_garmin_daily_summary_v2")
+        .query(Long.class).single()).isNotNegative();
+    assertThat(jdbc.sql("SELECT count(*) FROM staging.stg_garmin_sleep")
+        .query(Long.class).single()).isNotNegative();
+    assertThatThrownBy(() -> jdbc.sql("INSERT INTO staging.stg_garmin_daily_summary_v2 "
+        + "(user_profile_id) VALUES (123)").update()).isInstanceOf(RuntimeException.class);
+    assertThatThrownBy(() -> jdbc.sql("CREATE TABLE chat.forbidden (id int)").update())
+        .isInstanceOf(RuntimeException.class);
+    assertThatThrownBy(() -> jdbc.sql("CREATE TEMP TABLE forbidden (id int)").update())
+        .isInstanceOf(RuntimeException.class);
+    assertThatThrownBy(() -> jdbc.sql("CREATE SCHEMA forbidden").update())
+        .isInstanceOf(RuntimeException.class);
+    assertThat(jdbc.sql("SELECT has_table_privilege(current_user, "
+        + "'staging.stg_garmin_daily_summary_v2', 'UPDATE,DELETE,TRUNCATE')")
         .query(Boolean.class).single()).isFalse();
-    assertThat(jdbc.sql("SELECT has_schema_privilege(current_user, 'staging', 'USAGE')")
-        .query(Boolean.class).single()).isFalse();
+    assertThat(jdbc.sql("SELECT has_table_privilege(current_user, 'chat.conversation', 'INSERT')")
+        .query(Boolean.class).single()).isTrue();
     assertThat(jdbc.sql("SELECT has_schema_privilege(current_user, 'chat', 'CREATE')")
         .query(Boolean.class).single()).isFalse();
+  }
+
+  @Test
+  void conversationAndAiSessionCreationRollBackTogether() {
+    var owner = UUID.randomUUID();
+    long sessions = jdbc.sql("SELECT count(*) FROM chat.ai_session").query(Long.class).single();
+    var transaction = new TransactionTemplate(application.getBean(PlatformTransactionManager.class));
+    assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+      application.getBean(ConversationService.class).create(owner);
+      throw new IllegalStateException("rollback");
+    })).isInstanceOf(IllegalStateException.class);
+    assertThat(jdbc.sql("SELECT count(*) FROM chat.conversation WHERE owner_id = ?")
+        .param(owner).query(Long.class).single()).isZero();
+    assertThat(jdbc.sql("SELECT count(*) FROM chat.ai_session").query(Long.class).single())
+        .isEqualTo(sessions);
+  }
+
+  @Test
+  void evaluationRequestsDoNotReadOrWriteConversationHistory() throws Exception {
+    var browser = new Browser();
+    String id = browser.create();
+    browser.send(id, "private context");
+    long events = jdbc.sql("SELECT count(*) FROM chat.ai_session_event")
+        .query(Long.class).single();
+    for (String question : List.of("evaluation one", "evaluation two")) {
+      var evaluation = new Browser();
+      String evaluationId = evaluation.create();
+      assertThat(evaluation.cookie).matches("GARMIN_CHAT_SESSION=[A-Za-z0-9+/=_-]+");
+      evaluation.send(evaluationId, question);
+      assertThat(prompts.getLast().getInstructions()).hasSize(2)
+          .noneMatch(message -> String.valueOf(message.getText()).contains("private context"));
+      if (question.equals("evaluation two")) {
+        assertThat(prompts.getLast().getInstructions())
+            .noneMatch(message -> String.valueOf(message.getText()).contains("evaluation one"));
+      }
+      evaluation.request("DELETE", evaluationId, "", 204);
+    }
+    assertThat(jdbc.sql("SELECT count(*) FROM chat.ai_session_event").query(Long.class).single())
+        .isEqualTo(events);
+    assertThat(browser.get(id + "/messages").get("turns")).hasSize(1);
+    var legacy = HttpRequest.newBuilder(URI.create(base.replace("/conversations", "/chat")))
+        .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+    assertThat(HttpClient.newHttpClient().send(legacy, HttpResponse.BodyHandlers.ofString()).statusCode())
+        .isEqualTo(404);
   }
 
   @Test
@@ -192,7 +268,7 @@ class ConversationPostgresIT {
       var active = executor.submit(() -> browser.request("POST", id + "/messages", body, 200));
       try {
         assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
-        assertThat(application.getBean("chatDataSource", HikariDataSource.class)
+        assertThat(application.getBean(HikariDataSource.class)
             .getHikariPoolMXBean().getActiveConnections()).isZero();
         browser.request("POST", id + "/messages", body("another"), 409);
         browser.request("DELETE", id, "", 409);

@@ -17,7 +17,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
-@RestControllerAdvice(assignableTypes = {GarminChatController.class, ConversationController.class})
+@RestControllerAdvice(assignableTypes = ConversationController.class)
 public class ChatExceptionHandler {
   private static final Logger LOG = LoggerFactory.getLogger(ChatExceptionHandler.class);
 

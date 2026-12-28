@@ -34,9 +34,9 @@ pages. New appends cannot shift an existing cursor. Malformed input returns
 400. A missing or expired owner on a scoped request returns 401. A foreign or
 absent conversation returns 404. Only explicit creation starts a new chat.
 
-The evaluation CLI's existing `POST /api/chat` accepts one question in
-`message` and uses a fresh, disposable in-memory session. It has no durable
-conversation selector, history or replay protection.
+The evaluation CLI uses these same endpoints with a fresh anonymous session
+and conversation for each trial, then deletes the conversation. It must target
+an isolated synthetic deployment, not real user data.
 
 ## Storage and execution
 

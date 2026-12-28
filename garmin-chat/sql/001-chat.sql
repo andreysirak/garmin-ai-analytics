@@ -1,6 +1,6 @@
--- One-time migration. Run as the database owner, never as either runtime login.
+-- Initialize as the database owner, never as the application role.
 BEGIN;
-CREATE SCHEMA chat;
+CREATE SCHEMA IF NOT EXISTS chat;
 REVOKE ALL ON SCHEMA chat FROM PUBLIC;
 SET LOCAL search_path TO chat;
 
@@ -56,7 +56,7 @@ CREATE INDEX IF NOT EXISTS idx_ai_session_event_session_type_seq
     ON AI_SESSION_EVENT (session_id, event_type, seq);
 
 -- Spring Session 4.2.0 spring-session-jdbc/schema-postgresql.sql
-CREATE TABLE SPRING_SESSION (
+CREATE TABLE IF NOT EXISTS SPRING_SESSION (
 	PRIMARY_ID CHAR(36) NOT NULL,
 	SESSION_ID CHAR(36) NOT NULL,
 	CREATION_TIME BIGINT NOT NULL,
@@ -67,11 +67,11 @@ CREATE TABLE SPRING_SESSION (
 	CONSTRAINT SPRING_SESSION_PK PRIMARY KEY (PRIMARY_ID)
 );
 
-CREATE UNIQUE INDEX SPRING_SESSION_IX1 ON SPRING_SESSION (SESSION_ID);
-CREATE INDEX SPRING_SESSION_IX2 ON SPRING_SESSION (EXPIRY_TIME);
-CREATE INDEX SPRING_SESSION_IX3 ON SPRING_SESSION (PRINCIPAL_NAME);
+CREATE UNIQUE INDEX IF NOT EXISTS SPRING_SESSION_IX1 ON SPRING_SESSION (SESSION_ID);
+CREATE INDEX IF NOT EXISTS SPRING_SESSION_IX2 ON SPRING_SESSION (EXPIRY_TIME);
+CREATE INDEX IF NOT EXISTS SPRING_SESSION_IX3 ON SPRING_SESSION (PRINCIPAL_NAME);
 
-CREATE TABLE SPRING_SESSION_ATTRIBUTES (
+CREATE TABLE IF NOT EXISTS SPRING_SESSION_ATTRIBUTES (
 	SESSION_PRIMARY_ID CHAR(36) NOT NULL,
 	ATTRIBUTE_NAME VARCHAR(200) NOT NULL,
 	ATTRIBUTE_BYTES BYTEA NOT NULL,
@@ -79,17 +79,17 @@ CREATE TABLE SPRING_SESSION_ATTRIBUTES (
 	CONSTRAINT SPRING_SESSION_ATTRIBUTES_FK FOREIGN KEY (SESSION_PRIMARY_ID) REFERENCES SPRING_SESSION(PRIMARY_ID) ON DELETE CASCADE
 );
 
-CREATE TABLE conversation (
+CREATE TABLE IF NOT EXISTS conversation (
     id varchar(255) PRIMARY KEY REFERENCES ai_session(id) ON DELETE CASCADE,
     owner_id uuid NOT NULL,
     title text NOT NULL DEFAULT 'New chat',
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX conversation_owner ON conversation(owner_id, updated_at DESC, id);
+CREATE INDEX IF NOT EXISTS conversation_owner ON conversation(owner_id, updated_at DESC, id);
 
 -- Only event positions and submission state. Text stays in the AI event log.
-CREATE TABLE submission (
+CREATE TABLE IF NOT EXISTS submission (
     conversation_id varchar(255) NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
     request_id uuid NOT NULL,
     state text NOT NULL CHECK (state IN ('running', 'done', 'failed')),
@@ -100,10 +100,12 @@ CREATE TABLE submission (
     CHECK (state <> 'done' OR (question_seq IS NOT NULL AND answer_seq IS NOT NULL
         AND before_seq < question_seq AND question_seq < answer_seq))
 );
-CREATE UNIQUE INDEX one_running ON submission(conversation_id) WHERE state = 'running';
-CREATE INDEX transcript ON submission(conversation_id, answer_seq DESC) WHERE state = 'done';
+CREATE UNIQUE INDEX IF NOT EXISTS one_running ON submission(conversation_id) WHERE state = 'running';
+CREATE INDEX IF NOT EXISTS transcript ON submission(conversation_id, answer_seq DESC) WHERE state = 'done';
 
-GRANT USAGE ON SCHEMA chat TO garmin_chat_writer;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA chat TO garmin_chat_writer;
-GRANT USAGE ON ALL SEQUENCES IN SCHEMA chat TO garmin_chat_writer;
+GRANT USAGE ON SCHEMA chat TO garmin_chat_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+    AI_SESSION, AI_SESSION_INDEX, AI_SESSION_EVENT, SPRING_SESSION,
+    SPRING_SESSION_ATTRIBUTES, conversation, submission TO garmin_chat_app;
+GRANT USAGE ON SEQUENCE AI_SESSION_EVENT_seq_seq TO garmin_chat_app;
 COMMIT;

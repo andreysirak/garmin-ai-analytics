@@ -120,6 +120,9 @@ final class RunCommand {
                 .put("repetitions", settings.repetitions()).put("grader_sha256", RunProvenance.graderFingerprint());
         plan.set("cases", Json.MAPPER.valueToTree(selection.scenarios()));
         plan.set("protocol", suite.protocol());
+        if (settings.mode() == RunMode.APPLICATION) {
+            plan.put("application_protocol", "conversation-per-trial-v1");
+        }
         return plan;
     }
 
@@ -139,7 +142,8 @@ final class RunCommand {
     }
 
     private static void describeApplicationRun(ObjectNode manifest, String deploymentId) {
-        manifest.put("deployment_id", deploymentId).put("measurement", "Public application HTTP wall time");
+        manifest.put("deployment_id", deploymentId)
+                .put("measurement", "Public application HTTP wall time (create, send, delete)");
     }
 
     private static List<PreparedTrial> prepareApplicationTrials(List<JsonNode> scenarios, ChatHttpAdapter adapter) {

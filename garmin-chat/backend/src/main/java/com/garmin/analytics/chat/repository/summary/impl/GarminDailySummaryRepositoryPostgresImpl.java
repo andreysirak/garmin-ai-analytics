@@ -6,7 +6,6 @@ import com.garmin.analytics.chat.model.summary.GarminDailySummarySectionRecord;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import java.time.LocalDate;
 import java.util.List;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -23,14 +22,14 @@ public class GarminDailySummaryRepositoryPostgresImpl implements GarminDailySumm
   private final ObjectMapper mapper;
 
   public GarminDailySummaryRepositoryPostgresImpl(
-      @Qualifier("jdbcClient") JdbcClient jdbc, ObjectMapper mapper) {
+      JdbcClient jdbc, ObjectMapper mapper) {
     this.jdbc = jdbc;
     this.mapper = mapper;
     this.payloadReader = mapper.readerFor(GarminDailySummaryPayload.class);
   }
 
   @Override
-  @Transactional(transactionManager = "transactionManager", readOnly = true)
+  @Transactional(readOnly = true)
   public List<GarminDailySummaryRecord> findByPeriod(
       long profileId, LocalDate startDate, LocalDate endDate) {
     return jdbc.sql("""
@@ -62,7 +61,7 @@ public class GarminDailySummaryRepositoryPostgresImpl implements GarminDailySumm
   }
 
   @Override
-  @Transactional(transactionManager = "transactionManager", readOnly = true)
+  @Transactional(readOnly = true)
   public List<GarminDailySummarySectionRecord<GarminDailySummaryPayload.Movement>> findMovementByPeriod(
       long profileId, LocalDate startDate, LocalDate endDate) {
     return findSectionByPeriod(profileId, startDate, endDate, "movement",
@@ -70,7 +69,7 @@ public class GarminDailySummaryRepositoryPostgresImpl implements GarminDailySumm
   }
 
   @Override
-  @Transactional(transactionManager = "transactionManager", readOnly = true)
+  @Transactional(readOnly = true)
   public List<GarminDailySummarySectionRecord<GarminDailySummaryPayload.HeartRate>> findHeartRateByPeriod(
       long profileId, LocalDate startDate, LocalDate endDate) {
     return findSectionByPeriod(profileId, startDate, endDate, "heartRate",
@@ -78,7 +77,7 @@ public class GarminDailySummaryRepositoryPostgresImpl implements GarminDailySumm
   }
 
   @Override
-  @Transactional(transactionManager = "transactionManager", readOnly = true)
+  @Transactional(readOnly = true)
   public List<GarminDailySummarySectionRecord<GarminDailySummaryPayload.Calories>> findCaloriesByPeriod(
       long profileId, LocalDate startDate, LocalDate endDate) {
     return findSectionByPeriod(profileId, startDate, endDate, "calories",
@@ -86,7 +85,7 @@ public class GarminDailySummaryRepositoryPostgresImpl implements GarminDailySumm
   }
 
   @Override
-  @Transactional(transactionManager = "transactionManager", readOnly = true)
+  @Transactional(readOnly = true)
   public List<GarminDailySummarySectionRecord<GarminDailySummaryPayload.Stress>> findStressByPeriod(
       long profileId, LocalDate startDate, LocalDate endDate) {
     return findSectionByPeriod(profileId, startDate, endDate, "stress",
@@ -94,7 +93,7 @@ public class GarminDailySummaryRepositoryPostgresImpl implements GarminDailySumm
   }
 
   @Override
-  @Transactional(transactionManager = "transactionManager", readOnly = true)
+  @Transactional(readOnly = true)
   public List<GarminDailySummarySectionRecord<GarminDailySummaryPayload.BodyBattery>> findBodyBatteryByPeriod(
       long profileId, LocalDate startDate, LocalDate endDate) {
     return findSectionByPeriod(profileId, startDate, endDate, "bodyBattery",

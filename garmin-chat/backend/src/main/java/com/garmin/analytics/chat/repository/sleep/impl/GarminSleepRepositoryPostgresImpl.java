@@ -6,7 +6,6 @@ import com.garmin.analytics.chat.model.sleep.GarminSleepRecord;
 import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
 import java.time.LocalDate;
 import java.util.List;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,7 +21,7 @@ public class GarminSleepRepositoryPostgresImpl implements GarminSleepRepository 
   private final ObjectReader payloadReader;
 
   public GarminSleepRepositoryPostgresImpl(
-      @Qualifier("jdbcClient") JdbcClient jdbc, ObjectMapper mapper) {
+      JdbcClient jdbc, ObjectMapper mapper) {
     this.jdbc = jdbc;
     this.payloadReader = mapper.readerFor(GarminSleepPayload.class)
         .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -30,7 +29,7 @@ public class GarminSleepRepositoryPostgresImpl implements GarminSleepRepository 
   }
 
   @Override
-  @Transactional(transactionManager = "transactionManager", readOnly = true)
+  @Transactional(readOnly = true)
   public List<GarminSleepRecord> findByPeriod(long profileId, LocalDate startDate,
       LocalDate endDate) {
     return jdbc.sql("""

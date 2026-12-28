@@ -3,6 +3,7 @@ package com.garmin.analytics.chat.integration;
 import static com.garmin.analytics.chat.support.ChatTestSupport.DATES;
 import static com.garmin.analytics.chat.support.ChatTestSupport.JSON;
 import static com.garmin.analytics.chat.support.ChatTestSupport.YESTERDAY;
+import static com.garmin.analytics.chat.support.ChatTestSupport.answer;
 import static com.garmin.analytics.chat.support.ChatTestSupport.response;
 import static com.garmin.analytics.chat.support.ChatTestSupport.service;
 import static com.garmin.analytics.chat.support.ChatTestSupport.tool;
@@ -53,7 +54,7 @@ class GarminChatFlowIT {
       return response("A mile is about 1.61 kilometres.");
     });
 
-    assertThat(chat.answer("What is a mile?"))
+    assertThat(answer(chat, "What is a mile?"))
         .isEqualTo(new ChatAnswer("A mile is about 1.61 kilometres.", null, null));
     assertThat(modelCalls).hasValue(1);
     verifyNoInteractions(summary, sleep);
@@ -74,7 +75,7 @@ class GarminChatFlowIT {
       return response("Для ответа мне нужны данные Garmin.");
     });
 
-    assertThat(chat.answer("Как я спал последнюю неделю?").answer())
+    assertThat(answer(chat, "Как я спал последнюю неделю?").answer())
         .isEqualTo("Для ответа мне нужны данные Garmin.");
     verifyNoInteractions(summary, sleep);
   }
@@ -100,7 +101,7 @@ class GarminChatFlowIT {
       return response(answer);
     });
 
-    assertThat(chat.answer("Steps yesterday?")).isEqualTo(new ChatAnswer(answer, null, null));
+    assertThat(answer(chat, "Steps yesterday?")).isEqualTo(new ChatAnswer(answer, null, null));
     assertThat(modelCalls).hasValue(2);
     verify(summary).findMovementByPeriod(PROFILE, YESTERDAY, YESTERDAY);
     verifyNoMoreInteractions(summary);
@@ -125,7 +126,7 @@ class GarminChatFlowIT {
       return response("Garmin recorded zero steps and eight hours of sleep.");
     });
 
-    assertThat(chat.answer("How much did I walk and sleep yesterday?").answer())
+    assertThat(answer(chat, "How much did I walk and sleep yesterday?").answer())
         .isEqualTo("Garmin recorded zero steps and eight hours of sleep.");
     assertThat(modelCalls).hasValue(2);
     verify(summary).findMovementByPeriod(PROFILE, YESTERDAY, YESTERDAY);
@@ -150,7 +151,7 @@ class GarminChatFlowIT {
       return response("Please choose a valid date range.");
     });
 
-    assertThat(chat.answer("Readings for this period?"))
+    assertThat(answer(chat, "Readings for this period?"))
         .isEqualTo(new ChatAnswer("Please choose a valid date range.", null, null));
     assertThat(modelCalls).hasValue(2);
     verifyNoInteractions(summary, sleep);
@@ -163,7 +164,7 @@ class GarminChatFlowIT {
       return toolCalls(tool("arbitrary_query", "{}"));
     });
 
-    assertThatThrownBy(() -> chat.answer("Readings?")).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> answer(chat, "Readings?")).isInstanceOf(IllegalStateException.class);
     assertThat(modelCalls).hasValue(1);
     verifyNoInteractions(summary, sleep);
   }

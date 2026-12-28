@@ -16,8 +16,6 @@
 | `ollama.model` | `qwen2.5:1.5b-instruct-q4_K_M` |
 | `ollama.resources` | CPU request 250m / limit 2; memory request 1536Mi / limit 3Gi |
 | `database.existingSecret` | `garmin-chat-database` |
-| `database.writerUsernameKey` | `writer-username` |
-| `database.writerPasswordKey` | `writer-password` |
 | `database.profileIdKey` | `profile-id` |
 
 The model is a small [quantized Qwen model](https://ollama.com/library/qwen2.5:1.5b-instruct-q4_K_M)
@@ -51,11 +49,12 @@ profile ID. Existing overrides are preserved. Offline checks do not deploy workl
 ## Storage and context
 
 The Boot datasource uses `GARMIN_CHAT_DB_URL`, `GARMIN_CHAT_DB_USERNAME`
-and `GARMIN_CHAT_DB_PASSWORD` for the read-only Garmin reader. The writer
-uses `GARMIN_CHAT_HISTORY_USERNAME` (default `garmin_chat_writer`) and
-`GARMIN_CHAT_HISTORY_PASSWORD`. Its pool selects schema `chat` and allows four
-connections. Direct runs can override `GARMIN_CHAT_HISTORY_URL`, which defaults
-to the reader URL. Use a URL without embedded credentials. Neither pool runs DDL.
+and `GARMIN_CHAT_DB_PASSWORD` for the dedicated `garmin_chat_app` role. Its
+single pool selects schema `chat` and allows four connections. Spring Session,
+Spring AI and application repositories share the same datasource and transaction
+manager. Garmin queries explicitly select staging tables and use read-only
+transactions; the database role itself cannot write staging. Use a URL without
+embedded credentials. The application does not run DDL.
 
 Choose a positive history window well below context length. Spring AI applies
 a token window at turn boundaries, preserving at least the latest turn.
@@ -86,5 +85,5 @@ for Kubernetes deployments and [application.yaml](../backend/src/main/resources/
 for direct backend runs. Update this page alongside changes to those defaults.
 Do not copy the settings table into setup, testing or overview pages.
 
-The profile and both database passwords are supplied through the existing Secret, not
-Helm values. See [reader credentials](setup.md#reader-login-and-secret-manual-setupreview).
+The profile and database credentials are supplied through the existing Secret, not
+Helm values. See [application credentials](setup.md#application-login-and-schema).

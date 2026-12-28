@@ -45,7 +45,7 @@ The existing kind cluster runs three single-replica Deployments in
 | React / Nginx | Serves the production UI and proxies same-origin `/api` requests. |
 | Spring Boot / Spring AI | Validates HTTP requests, runs the chat request and its tool calls and connects to internal Services. |
 | Ollama | Runs the local CPU model and caches downloaded model files on a PVC. |
-| Existing PostgreSQL | Serves Garmin staging through the reader and stores sessions and history in a separate writable schema. |
+| Existing PostgreSQL | Serves read-only Garmin staging and stores sessions and history in a separate writable schema. |
 
 The backend uses Java 25, Spring JDBC, Bean Validation and Actuator; the frontend
 uses React, Vite and Nginx. A custom Helm chart manages the chat components.
@@ -58,7 +58,7 @@ and the [configuration reference](docs/configuration.md) before choosing a large
 1. Complete the [project installation](../docs/getting-started.md) and load
    sleep and daily-summary records into PostgreSQL.
 2. Follow [chat setup](docs/setup.md): check prerequisites, create or reuse the
-   reader, set up the writer and schema, save private credentials and profile, and
+   application role and schema, save private credentials and profile, and
    create or update the Kubernetes Secret as documented.
 3. Run `make chat-up`. It builds/loads app images, deploys the Helm release,
    waits for model initialization and starts frontend forwarding.
@@ -112,7 +112,7 @@ Detailed sections have moved; earlier links remain available here.
 
 <a id="reader-login-and-secret-manual-setupreview"></a>
 
-- [Reader login and Secret (manual setup/review)](docs/setup.md#reader-login-and-secret-manual-setupreview)
+- [Application login and schema](docs/setup.md#application-login-and-schema)
 
 <a id="deploy-and-open-for-human-review"></a>
 

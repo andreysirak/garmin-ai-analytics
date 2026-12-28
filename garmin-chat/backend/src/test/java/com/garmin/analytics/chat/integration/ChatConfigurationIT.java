@@ -1,6 +1,7 @@
 package com.garmin.analytics.chat.integration;
 
 import static com.garmin.analytics.chat.support.ChatTestSupport.CLOCK;
+import static com.garmin.analytics.chat.support.ChatTestSupport.inMemorySessions;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -10,13 +11,15 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.garmin.analytics.chat.GarminChatApplication;
+import com.garmin.analytics.chat.config.AdvisorConfiguration;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.controller.ChatExceptionHandler;
-import com.garmin.analytics.chat.controller.GarminChatController;
+import com.garmin.analytics.chat.controller.ConversationController;
 import com.garmin.analytics.chat.model.ChatAnswer;
 import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import com.garmin.analytics.chat.service.GarminChatService;
+import com.garmin.analytics.chat.service.ConversationService;
 import com.garmin.analytics.chat.service.sleep.GarminSleepService;
 import com.garmin.analytics.chat.service.summary.GarminDailySummaryService;
 import com.garmin.analytics.chat.service.impl.GarminChatServiceImpl;
@@ -26,6 +29,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -47,14 +51,13 @@ class ChatConfigurationIT {
   private final ApplicationContextRunner runner = new ApplicationContextRunner()
       .withInitializer(new ConfigDataApplicationContextInitializer())
       .withUserConfiguration(GarminChatApplication.class)
-      .withPropertyValues("GARMIN_CHAT_HISTORY_PASSWORD=synthetic-only",
-          "GARMIN_CHAT_DB_PASSWORD=synthetic-only", "GARMIN_CHAT_PROFILE_ID=123");
+      .withPropertyValues("GARMIN_CHAT_DB_PASSWORD=synthetic-only", "GARMIN_CHAT_PROFILE_ID=123");
 
   @Test
   void wiresTheActualApplicationAndConfigurationWithoutDatabaseOrOllamaConnections() {
     runner.run(context -> {
       assertThat(context).hasNotFailed();
-      assertThat(context).hasSingleBean(GarminChatController.class);
+      assertThat(context).hasSingleBean(ConversationController.class);
       assertThat(context).hasSingleBean(ChatExceptionHandler.class);
       assertThat(context).hasSingleBean(GarminChatService.class);
       assertThat(context).hasSingleBean(GarminChatServiceImpl.class);
@@ -114,8 +117,11 @@ class ChatConfigurationIT {
             () -> summary, bean -> bean.setPrimary(true))
         .run(context -> {
           assertThat(context).hasNotFailed();
-          var chat = context.getBean(GarminChatService.class);
-          assertThat(chat.answer("Steps on 2026-01-01?"))
+          var chat = new GarminChatServiceImpl(context.getBean(ChatClient.class),
+              context.getBean(GarminChatProperties.class), CLOCK, mock(ConversationService.class),
+              new AdvisorConfiguration().conversationAdvisors(inMemorySessions(), 2048));
+          assertThat(chat.answer(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+              "Steps on 2026-01-01?"))
               .isEqualTo(new ChatAnswer("No movement readings were recorded.", null, null));
           verify(summary).findMovementByPeriod(123L, date, date);
           server.verify();
