@@ -48,5 +48,5 @@ fields are currently null.
 | `controller` | HTTP request, response and error handling |
 | `service` | Conversation ownership and lifecycle, chat service and Garmin sleep/daily-summary validation |
 | `tools` | Spring AI tool definitions for the Garmin services |
-| `repository` | Conversation history, sleep and daily-summary queries and typed record mapping |
+| `repository` | Sleep and daily-summary queries and typed record mapping |
 | `config` | Datasources, HTTP and AI sessions, context policy, chat client and tools |

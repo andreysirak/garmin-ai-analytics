@@ -13,7 +13,6 @@ import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload.Movemen
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload.MovementValue;
 import com.garmin.analytics.chat.model.summary.GarminDailySummarySectionRecord;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
-import com.garmin.analytics.chat.service.ConversationService;
 import com.garmin.analytics.chat.service.impl.GarminChatServiceImpl;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -50,8 +49,9 @@ class OllamaToolCallingSmokeIT {
         .run(context -> {
           assertThat(context).hasNotFailed();
           var chat = new GarminChatServiceImpl(context.getBean(ChatClient.class),
-              mock(ConversationService.class));
-          var answer = chat.answer(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+              context.getBean(SessionService.class));
+          var owner = UUID.randomUUID();
+          var answer = chat.answer(owner, chat.create(owner).id(),
               "How many steps did I take on 2026-11-15?");
           verify(summary).findMovementByPeriod(123L, YESTERDAY, YESTERDAY);
           assertThat(answer.answer().replace(",", "")).contains("4137");

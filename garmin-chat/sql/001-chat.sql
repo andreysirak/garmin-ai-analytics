@@ -79,33 +79,9 @@ CREATE TABLE IF NOT EXISTS SPRING_SESSION_ATTRIBUTES (
 	CONSTRAINT SPRING_SESSION_ATTRIBUTES_FK FOREIGN KEY (SESSION_PRIMARY_ID) REFERENCES SPRING_SESSION(PRIMARY_ID) ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS conversation (
-    id varchar(255) PRIMARY KEY REFERENCES ai_session(id) ON DELETE CASCADE,
-    owner_id uuid NOT NULL,
-    title text NOT NULL DEFAULT 'New chat',
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS conversation_owner ON conversation(owner_id, updated_at DESC, id);
-
--- Only event positions and submission state. Text stays in the AI event log.
-CREATE TABLE IF NOT EXISTS submission (
-    conversation_id varchar(255) NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
-    request_id uuid NOT NULL,
-    state text NOT NULL CHECK (state IN ('running', 'done', 'failed')),
-    before_seq bigint NOT NULL,
-    question_seq bigint,
-    answer_seq bigint,
-    PRIMARY KEY (conversation_id, request_id),
-    CHECK (state <> 'done' OR (question_seq IS NOT NULL AND answer_seq IS NOT NULL
-        AND before_seq < question_seq AND question_seq < answer_seq))
-);
-CREATE UNIQUE INDEX IF NOT EXISTS one_running ON submission(conversation_id) WHERE state = 'running';
-CREATE INDEX IF NOT EXISTS transcript ON submission(conversation_id, answer_seq DESC) WHERE state = 'done';
-
 GRANT USAGE ON SCHEMA chat TO garmin_chat_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
     AI_SESSION, AI_SESSION_INDEX, AI_SESSION_EVENT, SPRING_SESSION,
-    SPRING_SESSION_ATTRIBUTES, conversation, submission TO garmin_chat_app;
+    SPRING_SESSION_ATTRIBUTES TO garmin_chat_app;
 GRANT USAGE ON SEQUENCE AI_SESSION_EVENT_seq_seq TO garmin_chat_app;
 COMMIT;

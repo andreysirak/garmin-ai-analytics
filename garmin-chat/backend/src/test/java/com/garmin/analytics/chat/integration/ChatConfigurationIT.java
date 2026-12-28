@@ -26,7 +26,6 @@ import com.garmin.analytics.chat.model.ChatAnswer;
 import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import com.garmin.analytics.chat.service.GarminChatService;
-import com.garmin.analytics.chat.service.ConversationService;
 import com.garmin.analytics.chat.service.sleep.GarminSleepService;
 import com.garmin.analytics.chat.service.summary.GarminDailySummaryService;
 import com.garmin.analytics.chat.service.impl.GarminChatServiceImpl;
@@ -137,9 +136,9 @@ class ChatConfigurationIT {
         .run(context -> {
           assertThat(context).hasNotFailed();
           var chat = new GarminChatServiceImpl(context.getBean(ChatClient.class),
-              mock(ConversationService.class));
-          assertThat(chat.answer(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-              "Steps on 2026-01-01?"))
+              context.getBean(SessionService.class));
+          var owner = UUID.randomUUID();
+          assertThat(chat.answer(owner, chat.create(owner).id(), "Steps on 2026-01-01?"))
               .isEqualTo(new ChatAnswer("No movement readings were recorded.", null, null));
           verify(summary).findMovementByPeriod(123L, date, date);
           server.verify();
@@ -150,7 +149,8 @@ class ChatConfigurationIT {
   void runsEachConfiguredAdvisorOncePerApplicableRoundInTheRequiredOrder() throws Exception {
     var configuration = new OllamaChatConfiguration();
     var advisors = new AdvisorConfiguration();
-    var sessionAdvisors = advisors.conversationAdvisors(inMemorySessions(), 2048);
+    var sessions = inMemorySessions();
+    var sessionAdvisors = advisors.conversationAdvisors(sessions, 2048);
     var invocations = new ArrayList<String>();
     var turn = recordingAdvisor(sessionAdvisors.get(0), invocations);
     var memory = recordingAdvisor(sessionAdvisors.get(1), invocations);
@@ -165,9 +165,10 @@ class ChatConfigurationIT {
     var client = configuration.garminChatClient(ChatClient.builder(model), sleepTools, summaryTools,
         new ClassPathResource("prompts/garmin-tool-chat-system.txt"), PROPERTIES, CLOCK,
         List.<Advisor>of(turn, memory), budget);
-    var chat = new GarminChatServiceImpl(client, mock(ConversationService.class));
+    var chat = new GarminChatServiceImpl(client, sessions);
+    var owner = UUID.randomUUID();
 
-    assertThat(chat.answer(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Steps?").answer())
+    assertThat(chat.answer(owner, chat.create(owner).id(), "Steps?").answer())
         .isEqualTo("No readings.");
 
     assertThat(invocations).containsExactly(turn.getName(), memory.getName(), budget.getName(),

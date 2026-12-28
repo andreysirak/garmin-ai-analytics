@@ -54,7 +54,9 @@ Session 4.2.0. Review upstream schema changes before upgrading either library.
 For an existing unreleased local chat installation, stop the backend and back
 up any conversations to retain. The initialization is not a schema migration:
 if the existing chat schema differs from the current SQL, an administrator must
-manually reinitialize it after backup (which removes its conversations).
+manually reinitialize the `chat` schema after backup (which removes its
+conversations, browser sessions and obsolete conversation/submission tables).
+The idempotent initialization script does not drop old tables by itself.
 Remove obsolete reader/writer grants and roles only after checking other uses.
 Configure the new role and replace the old Secret credentials before restarting.
 No database or Secret is changed by this guide until its commands are run.

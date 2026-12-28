@@ -10,16 +10,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.garmin.analytics.chat.GarminChatApplication;
-import com.garmin.analytics.chat.service.ConversationService;
+import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
+import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
+import com.garmin.analytics.chat.service.GarminChatService;
 import com.zaxxer.hikari.HikariDataSource;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -27,7 +28,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
+import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
@@ -35,19 +38,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
-import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
+import org.springframework.ai.session.SessionAttributes;
 import org.springframework.ai.session.SessionService;
+import org.springframework.aop.framework.Advised;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
@@ -68,13 +73,13 @@ class ConversationPostgresIT {
   @BeforeAll
   void setup() throws Exception {
     database.start();
-    // Colima may publish the host port after PostgreSQL reports readiness.
     Wait.forListeningPort().waitUntilReady(database);
     execute("""
         CREATE SCHEMA staging;
         CREATE TABLE staging.stg_garmin_daily_summary_v2 (
           user_profile_id bigint, calendar_date date, payload jsonb);
-        CREATE TABLE staging.stg_garmin_sleep (user_profile_id bigint);
+        CREATE TABLE staging.stg_garmin_sleep (
+          user_profile_id bigint, calendar_date date, payload jsonb);
         """);
     database.copyFileToContainer(MountableFile.forHostPath("../sql/create-app.sql"),
         "/tmp/create-app.sql");
@@ -150,34 +155,67 @@ class ConversationPostgresIT {
     assertThat(jdbc.sql("SELECT has_table_privilege(current_user, "
         + "'staging.stg_garmin_daily_summary_v2', 'UPDATE,DELETE,TRUNCATE')")
         .query(Boolean.class).single()).isFalse();
-    assertThat(jdbc.sql("SELECT has_table_privilege(current_user, 'chat.conversation', 'INSERT')")
+    assertThat(jdbc.sql("SELECT has_table_privilege(current_user, 'chat.ai_session', 'INSERT')")
         .query(Boolean.class).single()).isTrue();
     assertThat(jdbc.sql("SELECT has_schema_privilege(current_user, 'chat', 'CREATE')")
         .query(Boolean.class).single()).isFalse();
   }
 
   @Test
-  void conversationAndAiSessionCreationRollBackTogether() {
+  void sessionCreationJoinsTheApplicationTransactionAndInferenceRejectsOne() {
+    var chat = application.getBean(GarminChatService.class);
+    var sessions = application.getBean(SessionService.class);
     var owner = UUID.randomUUID();
-    long sessions = jdbc.sql("SELECT count(*) FROM chat.ai_session").query(Long.class).single();
     var transaction = new TransactionTemplate(application.getBean(PlatformTransactionManager.class));
     assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
-      application.getBean(ConversationService.class).create(owner);
+      chat.create(owner);
       throw new IllegalStateException("rollback");
-    })).isInstanceOf(IllegalStateException.class);
-    assertThat(jdbc.sql("SELECT count(*) FROM chat.conversation WHERE owner_id = ?")
-        .param(owner).query(Long.class).single()).isZero();
-    assertThat(jdbc.sql("SELECT count(*) FROM chat.ai_session").query(Long.class).single())
-        .isEqualTo(sessions);
+    })).hasMessage("rollback");
+    assertThat(sessions.findByMetadata(SessionAttributes.PRINCIPAL_NAME, owner.toString())).isEmpty();
+    var id = chat.create(owner).id();
+    assertThatThrownBy(() -> transaction.executeWithoutResult(
+        status -> chat.answer(owner, id, "not sent")))
+        .isInstanceOf(IllegalTransactionStateException.class);
+    assertThat(sessions.getEvents(id.toString())).isEmpty();
   }
 
   @Test
-  void evaluationRequestsDoNotReadOrWriteConversationHistory() throws Exception {
+  void sessionDeletionParticipatesInAnExistingTransaction() {
+    var chat = application.getBean(GarminChatService.class);
+    var sessions = application.getBean(SessionService.class);
+    var owner = UUID.randomUUID();
+    var id = chat.create(owner).id();
+    chat.answer(owner, id, "preserved");
+    var transaction = new TransactionTemplate(application.getBean(PlatformTransactionManager.class));
+    assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+      chat.delete(owner, id);
+      assertThat(sessions.findById(id.toString())).isNull();
+      throw new IllegalStateException("rollback");
+    })).hasMessage("rollback");
+    assertThat(chat.history(owner, id, Long.MAX_VALUE, 20).turns()).hasSize(1);
+    chat.delete(owner, id);
+    assertThat(sessions.findById(id.toString())).isNull();
+  }
+
+  @Test
+  void garminRepositoriesRunInReadOnlyTransactions() {
+    var date = LocalDate.of(2026, 11, 15);
+    var sleep = application.getBean(GarminSleepRepository.class);
+    var summary = application.getBean(GarminDailySummaryRepository.class);
+    assertReadOnly(sleep, () -> sleep.findByPeriod(-1, date, date));
+    assertReadOnly(summary, () -> summary.findByPeriod(-1, date, date));
+    assertReadOnly(summary, () -> summary.findMovementByPeriod(-1, date, date));
+    assertReadOnly(summary, () -> summary.findHeartRateByPeriod(-1, date, date));
+    assertReadOnly(summary, () -> summary.findCaloriesByPeriod(-1, date, date));
+    assertReadOnly(summary, () -> summary.findStressByPeriod(-1, date, date));
+    assertReadOnly(summary, () -> summary.findBodyBatteryByPeriod(-1, date, date));
+  }
+
+  @Test
+  void evaluationRequestsRemainIsolatedFromUserConversations() throws Exception {
     var browser = new Browser();
     String id = browser.create();
     browser.send(id, "private context");
-    long events = jdbc.sql("SELECT count(*) FROM chat.ai_session_event")
-        .query(Long.class).single();
     for (String question : List.of("evaluation one", "evaluation two")) {
       var evaluation = new Browser();
       String evaluationId = evaluation.create();
@@ -191,8 +229,6 @@ class ConversationPostgresIT {
       }
       evaluation.request("DELETE", evaluationId, "", 204);
     }
-    assertThat(jdbc.sql("SELECT count(*) FROM chat.ai_session_event").query(Long.class).single())
-        .isEqualTo(events);
     assertThat(browser.get(id + "/messages").get("turns")).hasSize(1);
     var legacy = HttpRequest.newBuilder(URI.create(base.replace("/conversations", "/chat")))
         .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
@@ -201,7 +237,7 @@ class ConversationPostgresIT {
   }
 
   @Test
-  void reopensAfterRestartWithOnlyCompleteRecentTurnsAndPagesTheFullLog() throws Exception {
+  void persistsFullHistoryAcrossRestartWhileCompactingTheModelContext() throws Exception {
     var browser = new Browser();
     String id = browser.create();
     browser.send(id, "old intent");
@@ -209,7 +245,6 @@ class ConversationPostgresIT {
     assertThat(prompts.getLast().getInstructions().getLast()).isInstanceOf(ToolResponseMessage.class);
     application.close();
     start();
-    assertThat(browser.cookie).startsWith("GARMIN_CHAT_SESSION=");
     assertThat(browser.get("").toString()).contains(id.substring(1), "old intent");
     browser.send(id, "first week?");
     var messages = prompts.getLast().getInstructions();
@@ -230,8 +265,7 @@ class ConversationPostgresIT {
     assertThat(older.toString()).contains("old intent");
     browser.request("DELETE", id, "", 204);
     browser.request("GET", id + "/messages", "", 404);
-    assertThat(jdbc.sql("SELECT count(*) FROM ai_session_event WHERE session_id = ?")
-        .param(id.substring(1)).query(Long.class).single()).isZero();
+    assertThat(application.getBean(SessionService.class).findById(id.substring(1))).isNull();
   }
 
   @Test
@@ -259,60 +293,61 @@ class ConversationPostgresIT {
   }
 
   @Test
-  void preventsConcurrentTurnsAndReplayWithoutHoldingConnections() throws Exception {
+  void differentConversationsCanProceedWithoutHoldingAConnectionDuringInference() throws Exception {
     var browser = new Browser();
     String id = browser.create();
     String independent = browser.create();
-    String body = body("wait");
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var active = executor.submit(() -> browser.request("POST", id + "/messages", body, 200));
+      var active = executor.submit(() -> {
+        browser.send(id, "wait");
+        return null;
+      });
       try {
         assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
         assertThat(application.getBean(HikariDataSource.class)
             .getHikariPoolMXBean().getActiveConnections()).isZero();
-        browser.request("POST", id + "/messages", body("another"), 409);
-        browser.request("DELETE", id, "", 409);
-        assertThat(browser.get(id + "/messages").get("busy").asBoolean()).isTrue();
         browser.send(independent, "other");
       } finally {
         release.countDown();
       }
       active.get();
     }
-    browser.request("POST", id + "/messages", body, 409);
     assertThat(browser.get(id + "/messages").get("turns")).hasSize(1);
   }
 
   @Test
-  void removesPartialEventsAndNeverReplaysFailedOrInterruptedSubmissions() throws Exception {
+  void failedModelCallsLeaveVisiblePartialHistoryAndAreNotRetried() throws Exception {
     var browser = new Browser();
     String id = browser.create();
     browser.send(id, "ok");
-    String failed = body("fail");
-    browser.request("POST", id + "/messages", failed, 500);
-    browser.request("POST", id + "/messages", failed, 409);
-    var interrupted = UUID.randomUUID();
-    jdbc.sql("""
-        INSERT INTO submission(conversation_id, request_id, state, before_seq)
-        SELECT ?, ?, 'running', max(seq) FROM ai_session_event WHERE session_id = ?
-        """).params(id.substring(1), interrupted, id.substring(1)).update();
-    // Simulate process death after the memory advisor persisted the question.
-    application.getBean(SessionService.class).appendMessage(id.substring(1),
-        new UserMessage("unfinished"));
-    browser.request("POST", id + "/messages", body("blocked"), 409);
-    assertThat(browser.get(id + "/messages").toString()).doesNotContain("unfinished");
-    application.close();
-    execute(Files.readString(Path.of("../sql/recover-interrupted.sql")));
-    start();
-    browser.request("POST", id + "/messages",
-        JSON.writeValueAsString(Map.of("message", "again", "requestId", interrupted)), 409);
+    int calls = prompts.size();
+    browser.request("POST", id + "/messages", body("fail"), 500);
+    assertThat(prompts).hasSize(calls + 1);
+    var history = browser.get(id + "/messages").get("turns");
+    assertThat(history).hasSize(2);
+    assertThat(history.get(1).get("question").asString()).isEqualTo("fail");
+    assertThat(history.get(1).get("answer").isNull()).isTrue();
     browser.send(id, "next");
-    assertThat(prompts.getLast().getInstructions()).hasSize(4);
-    assertThat(browser.get(id + "/messages").get("turns")).hasSize(2);
+    assertThat(browser.get(id + "/messages").get("turns")).hasSize(3);
   }
 
   @Test
-  void rejectsLargeToolPayloadBeforeItReachesTheModelAndDiscardsThePartialTurn() throws Exception {
+  void historyCursorRemainsStableWhenNewMessagesAreAppended() throws Exception {
+    var browser = new Browser();
+    String id = browser.create();
+    browser.send(id, "same");
+    browser.send(id, "same");
+    var latest = browser.get(id + "/messages?limit=1");
+    long before = latest.get("nextBefore").asLong();
+    browser.send(id, "new");
+    var older = browser.get(id + "/messages?limit=1&before=" + before);
+    assertThat(older.get("turns")).hasSize(1);
+    assertThat(older.get("turns").get(0).get("question").asString()).isEqualTo("same");
+    assertThat(older.get("turns").get(0).get("sequence").asLong()).isLessThan(before);
+  }
+
+  @Test
+  void rejectsLargeToolPayloadBeforeItReachesTheModel() throws Exception {
     execute("""
         INSERT INTO staging.stg_garmin_daily_summary_v2
         VALUES (123, '2026-11-15', jsonb_build_object('source', repeat(' synthetic', 10000)))
@@ -322,9 +357,27 @@ class ConversationPostgresIT {
     int before = prompts.size();
     browser.request("POST", id + "/messages", body("large"), 422);
     assertThat(prompts).hasSize(before + 1);
-    assertThat(browser.get(id + "/messages").get("turns")).isEmpty();
-    browser.send(id, "small");
-    assertThat(prompts.getLast().getInstructions()).hasSize(2);
+    assertThat(browser.get(id + "/messages").toString()).contains("large");
+  }
+
+  private void assertReadOnly(Object repository, Runnable query) {
+    var proxy = (Advised) repository;
+    var invoked = new AtomicBoolean();
+    MethodInterceptor check = invocation -> {
+      invoked.set(true);
+      assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+      assertThat(TransactionSynchronizationManager.isCurrentTransactionReadOnly()).isTrue();
+      assertThat(jdbc.sql("SHOW transaction_read_only").query(String.class).single()).isEqualTo("on");
+      return invocation.proceed();
+    };
+    proxy.addAdvice(check);
+    try {
+      query.run();
+    } finally {
+      proxy.removeAdvice(check);
+    }
+    assertThat(invoked).isTrue();
+    assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
   }
 
   private String body(String question) {
@@ -386,6 +439,7 @@ class ConversationPostgresIT {
         try {
           assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
         } catch (InterruptedException failure) {
+          Thread.currentThread().interrupt();
           throw new IllegalStateException(failure);
         }
       }

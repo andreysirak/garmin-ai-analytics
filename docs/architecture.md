@@ -11,16 +11,13 @@ Airflow schedules independent Java 25 ingestion jobs in Kubernetes Pods. Authent
 ```mermaid
 flowchart TD
     UI[React] --> C[ConversationController]
-    C --> H[ConversationService]
     C --> S[GarminChatServiceImpl]
-    S -->|Reserve and finish| H
-    H --> D[ConversationRepository]
-    D --> DS[One datasource and transaction manager]
+    DS[One datasource and transaction manager]
     C --> B[Spring Session JDBC]
     B --> DS
     S --> A[Spring AI ChatClient]
     A --> M1[Session turn and memory advisors]
-    H --> SS[DefaultSessionService]
+    S --> SS[DefaultSessionService]
     M1 --> SS
     SS --> J[JdbcSessionRepository]
     J --> DS
@@ -37,7 +34,7 @@ flowchart TD
 
 Spring Session resolves the anonymous owner from the HTTP session. The server
 assigns a separate AI session per chat. The [conversation lifecycle](../garmin-chat/docs/conversations.md)
-explains reservation, history projection, context bounds and crash recovery.
+explains ownership, history projection, context bounds and MVP limitations.
 The evaluation runner uses a separate anonymous session and a new conversation
 for each trial. A single database role can modify only chat tables and read the
 required staging tables.

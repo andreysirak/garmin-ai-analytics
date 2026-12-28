@@ -17,10 +17,11 @@ Spring AI sends the question to Ollama with seven read-only Garmin tools. Ollama
 can answer ordinary questions directly or request one or more tools. Java
 validates the dates and queries the server-configured profile. Spring AI sends
 the tool results back to Ollama for a final answer. Choose **New chat** to start a separate
-conversation. Select a saved chat to reopen it and ask a follow-up. Only recent
-complete turns enter the prompt. **Load older messages** reads the saved transcript.
+conversation. Select a saved chat to reopen it and ask a follow-up. Recent
+context enters the prompt; window compaction keeps turns intact. **Load older
+messages** reads the saved transcript.
 Keep the browser session cookie to retain access. See [conversations](docs/conversations.md)
-for ownership, retention and recovery.
+for ownership, retention and MVP concurrency limitations.
 
 See the [workflow diagram](../docs/architecture.md#garmin-chat-workflow) and
 [analytics reference](docs/analytics-reference.md).

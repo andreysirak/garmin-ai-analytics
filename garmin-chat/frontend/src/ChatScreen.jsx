@@ -9,6 +9,8 @@ export default function ChatScreen() {
   const [selected, setSelected] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [pending, setPending] = useState({});
+  const [sendErrors, setSendErrors] = useState({});
   const revision = useRef(0);
 
   function select(id) {
@@ -72,6 +74,24 @@ export default function ChatScreen() {
   }
 
   const active = chats.find(chat => chat.id === selected);
+  function setChatPending(id, message) {
+    setPending(previous => {
+      const next = { ...previous };
+      if (message) next[id] = message;
+      else delete next[id];
+      return next;
+    });
+  }
+
+  function setChatSendError(id, message) {
+    setSendErrors(previous => {
+      const next = { ...previous };
+      if (message) next[id] = message;
+      else delete next[id];
+      return next;
+    });
+  }
+
   return (
     <main>
       <aside>
@@ -92,6 +112,9 @@ export default function ChatScreen() {
       </aside>
       {active ? (
         <Transcript key={active.id} chat={active} onSent={refresh}
+          pending={pending[active.id] || ''} setPending={message => setChatPending(active.id, message)}
+          sendError={sendErrors[active.id] || ''}
+          setSendError={message => setChatSendError(active.id, message)}
           onExpired={unavailable} onDelete={() => change('delete')} />
       ) : (
         <section className="empty">

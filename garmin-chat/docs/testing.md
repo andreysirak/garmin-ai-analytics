@@ -33,6 +33,11 @@ with dates in that dataset.
    the original conversation ID. In the first window delete the chat and refresh.
    Check the other chat still opens. Clear its session cookie and verify the
    expired selection warning. See the [API contract](conversations.md).
+6. In two normal tabs sharing the cookie, select different conversations and
+   send a question in each. Check the histories stay separate. While one
+   request is pending, switch away and back in its tab and verify sending is
+   disabled. Do not send to the same conversation from both tabs: the MVP
+   does not serialize requests across tabs.
 
 ## Offline verification
 
@@ -74,22 +79,10 @@ mvn -B -ntp -f garmin-chat/backend/pom.xml -Pchat-postgres verify
 The suite creates a disposable PostgreSQL 17 container, applies the schema,
 starts the real HTTP server with a synthetic model, then restarts the server
 against the same container. It exercises scoped cookies, permissions, isolation,
-compaction with tools, cursor paging, oversized results, duplicate and concurrent
-sends, failure cleanup, interruption recovery and deletion. It never needs a
+compaction with tools, cursor paging, oversized results, model failure,
+independent conversations and deletion. It never needs a
 local analytics database, Kubernetes credentials or an installed model.
 Testcontainers may pull images on the first run.
-
-### Local verification for #61
-
-The Java 25 offline suite passed with a mocked model. Eight PostgreSQL tests
-passed on PostgreSQL 17.11 with an embedded HTTP server, including role setup,
-transaction rollback, evaluation isolation, backend restart, owner isolation,
-failure recovery and concurrent requests. React component tests, the production
-frontend build and offline Helm checks also passed. The Colima run used explicit
-Testcontainers shutdown with Ryuk disabled. No test containers remained.
-Live Ollama and browser smoke checks against a deployment were not run.
-These results verify context assembly and storage only. Follow-up answer
-quality still needs the manual checks above.
 
 ## Live Ollama tool calling
 

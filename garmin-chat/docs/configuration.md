@@ -56,6 +56,12 @@ manager. Garmin queries explicitly select staging tables and use read-only
 transactions; the database role itself cannot write staging. Use a URL without
 embedded credentials. The application does not run DDL.
 
+The Spring AI JDBC repository and session service are wired explicitly. In the
+installed 2.1.0 starter, dialect auto-detection opens a database connection at
+startup; explicitly selecting the PostgreSQL dialect preserves startup when the
+database is temporarily unavailable, using the same datasource and transaction
+manager.
+
 Choose a positive history window well below context length. Spring AI applies
 a token window at turn boundaries, preserving at least the latest turn.
 The synchronous guard checks each assembled prompt using Spring AI's CL100K

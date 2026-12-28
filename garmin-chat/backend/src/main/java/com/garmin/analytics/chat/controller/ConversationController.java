@@ -3,7 +3,6 @@ package com.garmin.analytics.chat.controller;
 import com.garmin.analytics.chat.model.ChatAnswer;
 import com.garmin.analytics.chat.model.Conversation;
 import com.garmin.analytics.chat.model.HistoryPage;
-import com.garmin.analytics.chat.service.ConversationService;
 import com.garmin.analytics.chat.service.GarminChatService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -32,11 +31,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/conversations")
 public class ConversationController {
   private static final String OWNER = "chatOwner";
-  private final ConversationService conversations;
   private final GarminChatService chat;
 
-  public ConversationController(ConversationService conversations, GarminChatService chat) {
-    this.conversations = conversations;
+  public ConversationController(GarminChatService chat) {
     this.chat = chat;
   }
 
@@ -50,7 +47,7 @@ public class ConversationController {
     if (request.getSession(false) == null && request.getRequestedSessionId() == null) {
       return List.of();
     }
-    return conversations.list(owner(request));
+    return chat.list(owner(request));
   }
 
   @PostMapping
@@ -60,26 +57,26 @@ public class ConversationController {
     if (session.getAttribute(OWNER) == null) {
       session.setAttribute(OWNER, UUID.randomUUID());
     }
-    return conversations.create(owner(request));
+    return chat.create(owner(request));
   }
 
   @GetMapping("/{id}/messages")
   public HistoryPage history(HttpServletRequest request, @PathVariable UUID id,
       @RequestParam(required = false) @Positive Long before,
       @RequestParam(defaultValue = "20") @Positive @Max(50) int limit) {
-    return conversations.history(owner(request), id, before == null ? Long.MAX_VALUE : before, limit);
+    return chat.history(owner(request), id, before == null ? Long.MAX_VALUE : before, limit);
   }
 
   @PostMapping("/{id}/messages")
   public ChatAnswer send(HttpServletRequest request, @PathVariable UUID id,
       @Valid @RequestBody Submission body) {
-    return chat.answer(owner(request), id, body.requestId(), body.message());
+    return chat.answer(owner(request), id, body.message());
   }
 
   @DeleteMapping("/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void delete(HttpServletRequest request, @PathVariable UUID id) {
-    conversations.delete(owner(request), id);
+    chat.delete(owner(request), id);
   }
 
   private UUID owner(HttpServletRequest request) {

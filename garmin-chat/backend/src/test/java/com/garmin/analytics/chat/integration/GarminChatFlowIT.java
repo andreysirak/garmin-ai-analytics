@@ -76,10 +76,10 @@ class GarminChatFlowIT {
       return response("Hello.");
     }, clock);
     var owner = UUID.randomUUID();
-    var conversationId = UUID.randomUUID();
+    var conversationId = chat.create(owner).id();
 
-    chat.answer(owner, conversationId, UUID.randomUUID(), "Hello");
-    chat.answer(owner, conversationId, UUID.randomUUID(), "Hello again");
+    chat.answer(owner, conversationId, "Hello");
+    chat.answer(owner, conversationId, "Hello again");
 
     assertThat(systemMessages).hasSize(2);
     assertThat(systemMessages.get(0))
@@ -218,10 +218,10 @@ class GarminChatFlowIT {
       return response("New conversation.");
     });
     var owner = UUID.randomUUID();
-    var id = UUID.randomUUID();
-    chat.answer(owner, id, UUID.randomUUID(), "Steps in November?");
-    chat.answer(owner, id, UUID.randomUUID(), "The 15th");
-    chat.answer(owner, UUID.randomUUID(), UUID.randomUUID(), "Hello");
+    var id = chat.create(owner).id();
+    chat.answer(owner, id, "Steps in November?");
+    chat.answer(owner, id, "The 15th");
+    chat.answer(owner, chat.create(owner).id(), "Hello");
     verify(summary).findMovementByPeriod(PROFILE, YESTERDAY, YESTERDAY);
     assertThat(modelCalls).hasValue(4);
   }

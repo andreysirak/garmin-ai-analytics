@@ -142,3 +142,48 @@ it('keeps the selected chat when another conversation finishes in the background
   expect(fetch).toHaveBeenCalledTimes(5);
   expect(sessionStorage.getItem('garmin.selectedChat')).toBe('b');
 });
+
+it('keeps a conversation disabled while its request runs after switching away and back', async () => {
+  const pending = Promise.withResolvers();
+  const fetch = start(ok([a, b]), ok(empty), pending.promise, ok(empty), ok(empty));
+  await choose('Steps');
+  await screen.findByText('No messages yet.');
+  submit('Pending question');
+  await choose('Sleep');
+  await screen.findByText('No messages yet.');
+  await choose('Steps');
+  expect((await screen.findByLabelText('Your question')).disabled).toBe(true);
+  expect(screen.getByText('Delete chat').disabled).toBe(true);
+  fetch.mockResolvedValueOnce(ok([a, b])).mockResolvedValueOnce(ok({
+    ...empty, turns: [{ sequence: 1, question: 'Pending question', answer: 'Done' }],
+  }));
+  await act(async () => pending.resolve(ok({ answer: 'Done' })));
+  await screen.findByText('Done');
+  expect(screen.getByLabelText('Your question').disabled).toBe(false);
+});
+
+it('retains a failed background request until that conversation reloads its history', async () => {
+  const pending = Promise.withResolvers();
+  const fetch = start(ok([a, b]), ok(empty), pending.promise, ok(empty));
+  await choose('Steps');
+  await screen.findByText('No messages yet.');
+  submit('Pending question');
+  await choose('Sleep');
+  await screen.findByText('No messages yet.');
+  await act(async () => pending.reject(new Error('Network unavailable')));
+  fetch.mockResolvedValueOnce(ok(empty)).mockResolvedValueOnce(ok(empty));
+  await choose('Steps');
+  expect((await screen.findByRole('alert')).textContent).toContain('Network unavailable');
+  expect(screen.getByLabelText('Your question').disabled).toBe(true);
+  await choose('Reload history');
+  await waitFor(() => expect(screen.getByLabelText('Your question').disabled).toBe(false));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(fetch.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1);
+});
+
+it('shows a saved question without inventing a missing answer', async () => {
+  start(ok([a]), ok({ ...empty, turns: [{ sequence: 1, question: 'Failed?', answer: null }] }));
+  await choose('Steps');
+  await screen.findByText('Failed?');
+  expect(screen.getByText('No answer was recorded.')).toBeTruthy();
+});

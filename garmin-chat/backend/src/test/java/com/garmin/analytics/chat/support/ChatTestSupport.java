@@ -8,7 +8,6 @@ import com.garmin.analytics.chat.config.OllamaChatConfiguration;
 import com.garmin.analytics.chat.model.ChatAnswer;
 import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
-import com.garmin.analytics.chat.service.ConversationService;
 import com.garmin.analytics.chat.service.GarminChatService;
 import com.garmin.analytics.chat.service.impl.GarminChatServiceImpl;
 import com.garmin.analytics.chat.service.sleep.impl.GarminSleepServiceImpl;
@@ -56,7 +55,8 @@ public final class ChatTestSupport {
   private ChatTestSupport() {}
 
   public static ChatAnswer answer(GarminChatService chat, String question) {
-    return chat.answer(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), question);
+    var owner = UUID.randomUUID();
+    return chat.answer(owner, chat.create(owner).id(), question);
   }
 
   public static GarminChatService service(ChatModel model) {
@@ -90,14 +90,15 @@ public final class ChatTestSupport {
     var summaryTools = new GarminDailySummaryTools(
         new GarminDailySummaryServiceImpl(summary, PROPERTIES, clock));
     var advisors = new AdvisorConfiguration();
+    var sessions = inMemorySessions();
     try {
       var chatClient = configuration.garminChatClient(
           ChatClient.builder(ollamaStub, ObservationRegistry.NOOP, null, null,
               ToolCallingAdvisor.builder().toolCallingManager(manager)),
           sleepTools, summaryTools, new ClassPathResource("prompts/garmin-tool-chat-system.txt"),
-          PROPERTIES, clock, advisors.conversationAdvisors(inMemorySessions(), 2048),
+          PROPERTIES, clock, advisors.conversationAdvisors(sessions, 2048),
           advisors.promptBudget(8192, PROPERTIES, sleepTools, summaryTools));
-      return new GarminChatServiceImpl(chatClient, mock(ConversationService.class));
+      return new GarminChatServiceImpl(chatClient, sessions);
     } catch (IOException failure) {
       throw new UncheckedIOException(failure);
     }

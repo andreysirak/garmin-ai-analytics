@@ -22,7 +22,6 @@ import com.garmin.analytics.chat.model.summary.GarminDailySummarySectionRecord;
 import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import com.garmin.analytics.chat.service.GarminChatService;
-import com.garmin.analytics.chat.service.ConversationService;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -41,7 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 class ConversationControllerIT {
 
-  private static final UUID CONVERSATION = UUID.randomUUID();
+  private UUID conversation = UUID.randomUUID();
   private static final UUID OWNER = UUID.randomUUID();
   private static final UUID REQUEST = UUID.randomUUID();
 
@@ -82,7 +81,7 @@ class ConversationControllerIT {
   @Test
   void rejectsMissingRequestIdBeforeCallingTheService() throws Exception {
     var service = mock(GarminChatService.class);
-    mvc(service).perform(post("/api/conversations/{id}/messages", CONVERSATION)
+    mvc(service).perform(post("/api/conversations/{id}/messages", conversation)
             .sessionAttr("chatOwner", OWNER).contentType(MediaType.APPLICATION_JSON)
             .content("{\"message\":\"Steps?\"}"))
         .andExpect(status().isBadRequest());
@@ -159,7 +158,10 @@ class ConversationControllerIT {
   }
 
   private MockMvc mvc(GarminChatService service) {
-    return MockMvcBuilders.standaloneSetup(new ConversationController(mock(ConversationService.class), service))
+    if (!org.mockito.Mockito.mockingDetails(service).isMock()) {
+      conversation = service.create(OWNER).id();
+    }
+    return MockMvcBuilders.standaloneSetup(new ConversationController(service))
         .setMessageConverters(new JacksonJsonHttpMessageConverter(JsonMapper.builder()))
         .setControllerAdvice(new ChatExceptionHandler()).build();
   }
@@ -171,7 +173,7 @@ class ConversationControllerIT {
     } else if (body.startsWith("{") && body.endsWith("}")) {
       submission = body.substring(0, body.length() - 1) + ",\"requestId\":\"" + REQUEST + "\"}";
     }
-    return post("/api/conversations/{id}/messages", CONVERSATION)
+    return post("/api/conversations/{id}/messages", conversation)
         .sessionAttr("chatOwner", OWNER).contentType(MediaType.APPLICATION_JSON).content(submission);
   }
 }

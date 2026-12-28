@@ -24,13 +24,15 @@ sessions before switching profiles to avoid carrying prior readings forward.
 | --- | --- |
 | `POST /api/conversations` | 201, new server UUID, title and timestamps |
 | `GET /api/conversations` | 200, owned chats ordered by last change, empty for a fresh browser |
-| `GET /api/conversations/{id}/messages?limit=20&before=123` | 200, chronological `turns`, exclusive `nextBefore` cursor or null, and `busy` |
+| `GET /api/conversations/{id}/messages?limit=20&before=123` | 200, chronological `turns`, exclusive `nextBefore` cursor or null; `busy` is always false |
 | `POST /api/conversations/{id}/messages` | 200, final answer. Send JSON with a new UUID `requestId` and nonblank `message` up to 8000 characters |
-| `DELETE /api/conversations/{id}` | 204, permanently removes the session, events, submission records and metadata |
+| `DELETE /api/conversations/{id}` | 204, permanently removes the session, events and metadata |
 
-Omit `before` to start at the latest page. Limits are 1–50 complete turns,
-default 20. Each turn has `sequence`, `question` and `answer`. Prepend older
-pages. New appends cannot shift an existing cursor. Malformed input returns
+Omit `before` to start at the latest page. Limits are 1–50 turns, default 20.
+Each turn has `sequence`, `question` and a nullable `answer` when no answer was
+recorded. Prepend older pages. New appends cannot shift an existing cursor.
+For compatibility the request still requires `requestId`, but it is not stored
+or used for deduplication. Malformed input returns
 400. A missing or expired owner on a scoped request returns 401. A foreign or
 absent conversation returns 404. Only explicit creation starts a new chat.
 
@@ -40,20 +42,20 @@ an isolated synthetic deployment, not real user data.
 
 ## Storage and execution
 
-The conversation ID is the Spring AI session ID. The conversation service checks
-ownership in PostgreSQL and locks the metadata row for short operations.
-The first completed question supplies up to 64 title characters. A submission
-row records its request UUID, status and event positions. A partial unique
-index permits one running request per chat. The reservation commits before
-inference. Other chats may proceed within the configured Ollama limits.
+The conversation ID is the Spring AI session ID. The server stores the owner
+as indexed session metadata and checks it before reading, deleting or sending.
+The first saved question supplies up to 64 title characters; the latest message
+timestamp orders the chat list.
 
 Spring AI 2.1.0's [session advisors](https://docs.spring.io/spring-ai/reference/memory/session/chat-client.html)
 write user, assistant and tool events through `DefaultSessionService` and
 [`JdbcSessionRepository`](https://docs.spring.io/spring-ai/reference/integrations/stores/session-jdbc.html).
-After a successful turn, the application records the first user and last
-assistant positions from that turn. History joins those positions to the
-full event log, excluding synthetic messages and intermediate tool traffic.
-The model sees the active view. The built-in [window strategy](https://docs.spring.io/spring-ai/reference/memory/session/compaction.html)
+History reads the full event log through `SessionService`, projects user
+questions and final assistant answers, and excludes synthetic messages and tool
+traffic. Its cursor is a position in the append-only event log. The native API
+does not provide this form of pagination: listing and paging read events into
+memory, suitable for a small local MVP but not large histories. The model sees
+the active view. The built-in [window strategy](https://docs.spring.io/spring-ai/reference/memory/session/compaction.html)
 adds boundaries between complete turns without summarizing or removing
 completed events. The [prompt budget](configuration.md#storage-and-context)
 applies inside the standard tool loop. Prior messages help resolve intent
@@ -61,20 +63,18 @@ and dates. Tools fetch measurements from staging under the server profile.
 
 ## Failures and retention
 
-- Duplicate request IDs and sends or deletes during inference return 409.
-  Request IDs remain consumed even after a failed turn. Check history before
-  explicitly submitting a new request with a fresh UUID.
-- A handled failure discards events after the reserved position in that chat,
-  including partial tool exchanges. Failed questions appear only as transient
-  UI errors. The transcript and next model request retain the preceding turns.
-- A disconnected browser may leave the server finishing the request. Reload
-  history to check the outcome. A process crash or storage outage can leave
-  `busy` set. No timeout steals the reservation or replays an uncertain call.
-  For confirmed abandoned requests, stop **all** backend instances, back up
-  the database, inspect running submission IDs, then run
-  [recover-interrupted.sql](../sql/recover-interrupted.sql) with psql and
-  `ON_ERROR_STOP=1`. It discards all unfinished tails and marks those IDs
-  failed. Restart the backend afterwards.
+- The UI prevents another send or deletion in the same conversation while its
+  request is pending in that tab, including after switching chats. Other tabs,
+  windows, direct API clients and backend instances are not coordinated.
+  Concurrent requests to one session can interleave and corrupt its context.
+- There is no durable request idempotency, automatic rollback or partial-turn
+  recovery. A failed or interrupted request may leave a question or tool events
+  in history and in the next model context. Spring AI guards incomplete tool
+  exchanges, but it does not guarantee request-level recovery.
+- A disconnected browser may leave the server finishing the request. No
+  automatic retry is performed. Reload history and check the result before
+  deciding whether to send again; a missing answer does not prove execution
+  stopped. Use a new chat if the previous context is uncertain.
 - Chat schema data includes sensitive messages and tool results. Protect
   database access and backups under the [PostgreSQL lifecycle](../../docs/database-storage.md).
   Expiring HTTP sessions removes access only. There is no automatic AI event
