@@ -28,7 +28,7 @@ spring:
       init:
         pull-model-strategy: never
       chat:
-        model: ${OLLAMA_MODEL:qwen2.5:1.5b-instruct-q4_K_M}
+        model: ${OLLAMA_MODEL:qwen3:4b-instruct-2507-q4_K_M}
         temperature: 0
         num-ctx: ${OLLAMA_CONTEXT_LENGTH:8192}
         num-gpu: 0
