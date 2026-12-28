@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Set Garmin Chat’s default Ollama model to `qwen3:4b-instruct-2507-q4_K_M`.
+
 - Add a profile-scoped Garmin Sleep retrieval tool returning recorded JSONB measurements through JdbcClient and Jackson; summaries and analytics follow separately.
 
 - Add a versioned AI evaluation suite (#74): synthetic cases, production Java

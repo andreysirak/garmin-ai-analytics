@@ -13,16 +13,19 @@
 | `chat.modelTimeoutSeconds` | 300 seconds per Ollama HTTP call |
 | `frontend.proxyReadTimeoutSeconds` | 1800 seconds, Nginx upstream read inactivity timeout |
 | `ollama.contextLength` | 8192; used by both Spring AI and Ollama |
-| `ollama.model` | `qwen2.5:1.5b-instruct-q4_K_M` |
+| `ollama.model` | `qwen3:4b-instruct-2507-q4_K_M` |
 | `ollama.resources` | CPU request 250m / limit 2; memory request 1536Mi / limit 3Gi |
 | `database.existingSecret` | `garmin-chat-database` |
 | `database.profileIdKey` | `profile-id` |
 
-The model is a small [quantized Qwen model](https://ollama.com/library/qwen2.5:1.5b-instruct-q4_K_M)
+The model is a [quantized Qwen3 4B Instruct model](https://ollama.com/library/qwen3:4b-instruct-2507-q4_K_M)
 on pinned [Ollama 0.40.16](https://github.com/ollama/ollama/releases/tag/v0.40.16).
 Inference uses CPU, one loaded model, one concurrent inference and one queued
 request. Requests/limits/model are configurable. Keep the configured context
 within the selected model's supported window and available memory.
+
+For the Qwen2.5 fallback, set `OLLAMA_MODEL=qwen2.5:1.5b-instruct-q4_K_M`
+for the backend or `ollama.model` to the same tag in Helm.
 
 The configured Ollama model must support tool calling. Spring AI sends the seven
 Garmin tool definitions and loops over model replies that request tools. A

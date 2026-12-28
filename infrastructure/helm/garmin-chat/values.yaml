@@ -35,7 +35,7 @@ backend:
 ollama:
   image: ollama/ollama:0.40.16
   imagePullPolicy: IfNotPresent
-  model: qwen2.5:1.5b-instruct-q4_K_M
+  model: qwen3:4b-instruct-2507-q4_K_M
   contextLength: 8192
   resources:
     # Fit beside the existing Airflow/PostgreSQL requests on a 2-vCPU kind node.
