@@ -26,7 +26,9 @@ def synthetic_credentials():
                          "password": "synthetic-metadata:@/%'é"},
             "fernet_key": base64.urlsafe_b64encode(b"s" * 32).decode(),
         },
+        "chat": {"profile_id": 1},
         "postgresql": {
+            "garmin_chat_app_password": "synthetic-chat",
             "garmin_analytics_password": "synthetic-bootstrap",
             "garmin_schema_manager_password": "synthetic-schema:@/%'é",
             "garmin_loader_password": "synthetic-loader:@/%'é",

@@ -41,14 +41,8 @@ directories as part of a kind rebuild. See the official
 [Colima mount configuration](https://colima.run/docs/configuration/#volume-mounts)
 and [kind extra mounts](https://kind.sigs.k8s.io/docs/user/configuration/#extra-mounts).
 
-From the repository root, for a **new installation with no database to migrate**:
-
-```bash
-make prepare-database-storage
-make cluster-create
-make postgresql-up
-make infra-up
-```
+For a new installation, follow [Getting Started](getting-started.md).
+`make kuber` prepares storage before creating the node.
 
 Preparation explicitly creates two volume roots and different `.volume-id`
 markers. It changes only root/marker permissions and assigns the host group;
@@ -74,7 +68,7 @@ pointing a populated database at an empty directory.
 If startup reports `data directory ... has wrong ownership`, compare the directory
 owner with the Pod's configured PostgreSQL UID. The local Make targets supply the
 host UID to both Helm charts and the checks above. Apply the corrected configuration
-with `make stack-up` (or `make postgresql-up` followed by `make infra-up`); changing
+with `make postgres` or `make airflow` for the affected server. Changing
 the process UID does not require recreating kind or deleting data. If existing
 files have a different owner, stop and review their migration rather than running
 a recursive `chown` or reinitializing the database.
@@ -83,18 +77,18 @@ a recursive `chown` or reinitializing the database.
 
 Use the single mode-0600 `config/credentials.local.json` file described in
 [credential setup and existing-cluster adoption](credentials.md). It contains all
-five PostgreSQL passwords, the Airflow Fernet setting, and Garmin API key. Fresh
+six PostgreSQL passwords, the Chat profile, the Airflow Fernet setting and the Garmin API value. Fresh
 local installations leave `"fernet_key": ""` and store Airflow connection values
 unencrypted in metadata; no key generation is required. Existing encrypted
 installations must keep their original key.
-The deployment validates required fields and existing Secrets before applying
-changes. It creates absent Secrets through stdin and never overwrites conflicting
-values. Analytics roles and managed Airflow connections reuse these same values.
+`make kuber` creates absent Secrets through stdin and never overwrites conflicting
+values. Later stages require existing Secrets. Analytics roles and managed Airflow connections reuse these same values.
 No separate Secret snapshot files are generated or restored.
 
 Before rebuilding an existing cluster, populate this file with the credentials
-already in use and verify both `make analytics-credentials-check` and
-`make airflow-credentials-check`. Preserve it with the database backups. If
+already in use and compare Secrets using the
+[credentials guide](credentials.md#existing-cluster-adopt-the-values-already-in-use).
+Preserve it with the database backups. If
 encryption is enabled, losing its original Fernet key prevents decryption of
 existing Airflow values.
 
@@ -119,16 +113,14 @@ and checking backups. This migration requires a maintenance window.
    The optional `db-backup`/`db-restore` convenience targets in
    [#35](https://github.com/andreysirak/garmin-ai-analytics/issues/35) are still
    pending; this change does not claim to implement them.
-4. Only after those backups are checked, explicitly delete the old cluster with
-   `make cluster-delete`, prepare the new directories, and run `make cluster-create`.
-5. Recreate namespaces/resources and create the original Secrets from the local
-   file before starting either database:
+4. The storage guard in `make destroy` refuses older unverified volumes.
+   For this legacy migration only, have the operator retire the old kind
+   cluster manually after a verified test restore of **both** databases.
+5. Run `make kuber`, then `make postgres` with the original private file.
+   Prepare the Airflow storage and service accounts before the offline restore:
 
-   ```bash
+   ```sh
    kubectl --context kind-garmin-ai-analytics apply -k infrastructure/kubernetes/overlays/local
-   kubectl --context kind-garmin-ai-analytics apply -k infrastructure/kubernetes/postgresql
-   KUBE_CONTEXT=kind-garmin-ai-analytics bash infrastructure/scripts/bootstrap.sh
-   make postgresql-up
    ```
 
 6. Restore analytics as the trusted bootstrap admin, using the existing ownership
@@ -158,36 +150,26 @@ and checking backups. This migration requires a maintenance window.
    Use the actual private backup directory from step 3. This command matches the
    pinned chart's password environment; do not echo it. Preserve the original
    Airflow version and Fernet key during this restore.
-8. Run `make infra-up` to restore the checked-in component counts/migration
+8. Run `make airflow` to restore the checked-in component counts/migration
    settings. Verify historical DAG runs, Connections (including encrypted values
    when enabled), and analytics row counts/date coverage before resuming scheduling. Subsequent rebuilds
    reattach these populated directories and do not need dump imports.
 
-## Startup and restart (#55)
+## Storage checks and deletion
 
-The individual startup commands above remain supported. After configuring the
-single private credentials file, `make stack-up` runs them in order, with the
-existing `infra-validate` checks before deployment. It creates a missing cluster
-or reuses a compatible one, deploys analytics before Airflow, and waits for
-readiness. Only a new installation with neither database directory present can
-prepare missing storage automatically. Partial storage or missing identity
-markers require explicit investigation.
+`make kuber` compares the existing node image, topology, bind mounts and ports
+against the kind configuration. It refuses partial storage or missing markers.
+Fix the cause or plan a backed-up rebuild. No deployment recreates kind.
 
-`make stack-restart` requires an existing compatible cluster. It reuses
-`stack-up` to apply checked-in configuration and rebuild/load the local images,
-then restarts both PostgreSQL instances and the Airflow API server. The existing
-`infra-up` flow already restarts the scheduler and DAG processor; restart waits
-for all these workloads. Finish active work before running it because database
-connections are interrupted. It does not trigger DAGs or delete data/credentials.
+`make destroy` checks mount sources, database identities and actual PV mappings
+before requesting the exact cluster name. It refuses unexpected volumes.
+All Kubernetes objects disappear, including Secrets, releases and PVCs.
 
-A read-only preflight compares the configured node image, single-control-plane
-topology, bind mount sources/access modes, and extra host ports against kind's
-actual Docker node. Additional kind creation options require extending the
-preflight explicitly. Creation-time differences, failed inspection, missing
-storage directories, or missing markers stop before any deployment or rollout.
-The commands never delete/recreate a cluster, reset storage, or rotate credentials
-as a fallback. Existing Secret/role/connection checks remain in the reused
-deployment targets and reject conflicting credentials.
+| PVC | Files after cluster deletion |
+| --- | --- |
+| `garmin-postgresql-data`, `airflow-postgresql-data` | Both host directories in the table above remain, including Chat sessions and Airflow metadata. |
+| `garmin-raw-data`, `airflow-dags` | Host files in `data/raw/garmin` and `airflow/dags` remain. |
+| `airflow-logs`, `garmin-chat-models` | The default `standard` provisioner stores files inside kind. Save any required logs first. Expect a model download on redeployment. |
 
 ## Explicit rebuild after migration (#55)
 
@@ -210,18 +192,12 @@ installation already using the host-backed volumes, use this sequence:
    kubectl --context kind-garmin-ai-analytics -n garmin-analytics wait --for=delete pod/garmin-postgresql-0 --timeout=120s
    ```
 
-3. Manually run `make cluster-delete`, then `make cluster-create`. Keep both host
-   directories, their markers, and `config/credentials.local.json` unchanged. There is
-   no need to rerun preparation, and it is not a rebuild/reset command.
-4. Run `make postgresql-up`, then `make infra-up`. Bootstrap recreates missing
-   Secrets from that file before the servers start. PostgreSQL reopens its existing
-   data files; no dumps are imported. Verify history, analytics counts and Connections
-   before unpausing DAGs.
-
-After step 2, you may also run `make cluster-delete` followed by `make stack-up`
-instead of the individual creation/deployment commands in steps 3 and 4. This is
-still an explicitly requested deletion after verified backups; `stack-restart`
-does not perform it for you.
+3. Run `make destroy` and check the listed volumes before confirming. Keep
+   both host directories, their markers and the original private file unchanged.
+4. Follow [Getting Started](getting-started.md#3-bootstrap) for the stages you
+   use. Existing files are reopened without dump imports. Verify history, counts
+   and Connections before unpausing DAGs. Skip Airflow-specific steps throughout
+   for a Chat-only installation.
 
 Host-backed persistence is not a backup: disk loss, manual deletion, SQL mistakes,
 or a lost Fernet key still require recovery. Static capacities are requests, not

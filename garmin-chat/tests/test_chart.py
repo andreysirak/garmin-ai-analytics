@@ -76,6 +76,11 @@ class ChartTest(unittest.TestCase):
 
     def test_cpu_inference_and_persistent_models_with_a_separate_initialization_job(self):
         ollama = self.container("ollama")
+        self.assertEqual(ollama["resources"]["limits"]["memory"], "4608Mi")
+        self.assertEqual(environment(ollama)["OLLAMA_CONTEXT_LENGTH"]["value"], "8192")
+        config = self.resource("ConfigMap")["data"]
+        self.assertEqual(config["OLLAMA_MODEL"], "qwen3:4b-instruct-2507-q4_K_M")
+        self.assertEqual(config["OLLAMA_CONTEXT_LENGTH"], "8192")
         self.assertRegex(ollama["image"], r"^ollama/ollama:\d+\.\d+\.\d+$")
         env = environment(ollama)
         for name in ("OLLAMA_NUM_PARALLEL", "OLLAMA_MAX_LOADED_MODELS", "OLLAMA_MAX_QUEUE"):

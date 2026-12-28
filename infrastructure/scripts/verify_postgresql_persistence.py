@@ -62,7 +62,7 @@ def main() -> None:
     chart_version = os.environ["POSTGRESQL_CHART_VERSION"]
     status = json.loads(run(*HELM, "status", RELEASE, "-o", "json"))
     if status["info"]["status"] != "deployed":
-        raise RuntimeError("Run make postgresql-up successfully before verification")
+        raise RuntimeError("Run make postgres successfully before verification")
     revision = str(status["version"])
     pod = ready_pod()
     verify_clients()

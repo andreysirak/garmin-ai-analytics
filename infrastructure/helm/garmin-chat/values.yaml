@@ -1,4 +1,4 @@
-# Make changes this for each build so local images are used on repeated chat-up runs.
+# Make changes this for each build so local images are used on repeated deployments.
 buildId: ""
 
 database:

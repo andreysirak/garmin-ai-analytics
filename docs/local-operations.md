@@ -80,3 +80,22 @@ Lowering CPU limits or increasing retries does not fix insufficient requests
 capacity. Keep workload requests/limits unchanged for the initial 4-CPU test;
 subsequent tuning requires usage evidence and review. `kubectl top` needs Metrics
 Server; its absence does not prevent inspecting allocation or scheduling events.
+
+## Ollama memory and eviction
+
+Check the [current Chat limits](../garmin-chat/docs/configuration.md) before
+relying on the earlier capacity measurements. The December 2026 Qwen3 setup
+uses a 4.5 GiB Ollama limit. A read-only check on one local kind node showed
+6 allocatable CPUs and 8,114,160 KiB allocatable memory. This confirms the
+configuration only. It does not measure peak usage under concurrent load.
+
+```sh
+make infra-resources
+kubectl --context kind-garmin-ai-analytics -n garmin-analytics describe pod -l app.kubernetes.io/component=ollama
+```
+
+For `OOMKilled`, check the last termination reason and limit. For eviction,
+check node pressure and concurrent workloads. Free memory, resize the VM or
+reduce the context in `garmin-chat/values.local.yaml`. Raise the Pod limit only
+with sufficient VM headroom. Apply changed values with `make chat`.
+`make restart-chat` leaves Ollama running and does not apply Helm changes.

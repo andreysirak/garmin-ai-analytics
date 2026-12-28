@@ -14,10 +14,10 @@ A free, community-driven platform that helps Garmin users better understand thei
 end-to-end Garmin data and AI explanation demo; public multi-user access is a
 future goal.
 
-Daily-summary and sleep ingestion preserve original JSON; daily summaries are
+Daily-summary and sleep ingestion preserve original JSON; both datasets are
 loaded into PostgreSQL. The React chat uses Spring AI tool calling to retrieve
 recorded sleep and daily-summary readings for the local Ollama model.
-Sleep is currently archived only. Real-model testing still finds routing and
+Real-model testing still finds routing and
 factual explanation failures; reliable answers remain an active work item.
 
 [Product vision](https://github.com/andreysirak/garmin-ai-analytics/issues/44) ·
@@ -34,25 +34,29 @@ The [architecture guide](docs/architecture.md) contains the current Airflow DAG 
 
 > **Open analytical goal:** “Do days with more physical activity tend to be followed by better-quality sleep?” This requires validated overnight sleep data, supported quality indicators, next-night pairing and statistical analysis; longer sleep alone does not establish better quality.
 
+<a id="local-hardware-and-vm-capacity"></a>
+<a id="colima-and-docker-configuration"></a>
+<a id="cpu-scheduling-and-troubleshooting"></a>
+<a id="verified-local-configuration-2026-11-17"></a>
+<a id="4-run-the-pipeline"></a>
+<a id="development-and-verification"></a>
+<a id="quick-start"></a>
+<a id="prerequisites"></a>
+<a id="1-configure-credentials-once"></a>
+<a id="2-prepare-the-cluster"></a>
+<a id="3-deploy-postgresql-and-airflow"></a>
+<a id="one-command-alternative"></a>
+
 ## Run locally
 
-The stack runs in kind, including Airflow, PostgreSQL, React, Spring Boot and
-CPU-based Ollama. Initial guidance is a host with **16 GiB RAM and 8 logical CPUs**,
-with **4 CPUs / 8 GiB RAM** allocated to the container VM. This is starting
-guidance from a bounded local check, not a verified minimum or stress-test result.
+Start with **[Getting Started](docs/getting-started.md)** for credentials,
+local kind setup, sample data and troubleshooting. Chat runs with analytics
+PostgreSQL and Ollama. Add Airflow for Garmin ingestion. You can try Chat
+with synthetic readings without a Garmin account.
 
-1. Follow the [installation guide](docs/getting-started.md) to install tools,
-   configure private credentials and prepare storage. After configuration,
-   `make stack-up` deploys PostgreSQL and Airflow.
-2. [Run the ingestion pipeline](docs/ingestion-guide.md#4-run-the-pipeline)
-   through the Airflow UI.
-3. Follow the [chat setup](garmin-chat/docs/setup.md) for the read-only Garmin login, writable chat
-   schema and Secret settings, then run `make chat-up` to deploy and
-   forward the frontend. Keep the forwarding terminal open.
-
-Existing installations must follow the
-[storage migration and rebuild guidance](docs/database-storage.md) before
-changing database storage. Keep credentials and personal Garmin data out of Git.
+Run `make help` for commands. Use `make chat-ui` to access a deployed frontend.
+Review [storage migration and rebuilds](docs/database-storage.md) before changing
+an existing installation.
 
 ## Technology stack
 
@@ -61,7 +65,7 @@ changing database storage. Keep credentials and personal Garmin data out of Git.
 | Ingestion and orchestration | Java 25, Maven, JDK HTTP Client, Jackson; Airflow 3, Python DAGs, LocalExecutor, KubernetesPodOperator |
 | Chat backend | Spring Boot 4.2, Spring AI 2.1, Spring Session JDBC, Bean Validation, Actuator |
 | Chat frontend | React 19, JavaScript, Vite, Nginx |
-| Local inference | Ollama, quantized Qwen 2.5 1.5B Instruct |
+| Local inference | Ollama, quantized Qwen3 4B Instruct |
 | Storage and analytics | PostgreSQL, JSONB staging, read-only parameterized SQL; original JSON archives and success markers |
 | Runtime and deployment | Kubernetes, kind, Docker, Colima or Docker Desktop; Helm, Kustomize, Make |
 | Security | Kubernetes Secrets, RBAC, ValidatingAdmissionPolicy, dedicated database roles |
@@ -99,7 +103,7 @@ The next steps build on ingestion, JSONB staging and the first chat integration:
 - Measure and improve chat latency ([#67](https://github.com/andreysirak/garmin-ai-analytics/issues/67)).
 - Extend historical backfill and data-quality checks; normalize staged data
   into reusable analytical datasets.
-- Add derived processing, overnight sleep staging and correctly aligned
+- Add derived processing, overnight sleep analysis and correctly aligned
   activity/sleep statistics.
 - Build automated insights and recommendations grounded in validated analytics.
 
@@ -109,20 +113,9 @@ for tracked investigations and tasks.
 
 ## Documentation
 
-Start with the [documentation index](docs/README.md), grouped by task.
-
-| I want to… | Read |
-| --- | --- |
-| Install the local stack | [Getting started](docs/getting-started.md) |
-| Configure Colima/Docker or investigate scheduling | [Local operations](docs/local-operations.md) |
-| Understand the recorded capacity measurements | [Local capacity check](docs/verification/0076-local-capacity-reference.md) |
-| Run or develop ingestion | [Ingestion guide](docs/ingestion-guide.md) |
-| Deploy or verify the chat | [Garmin chat](garmin-chat/README.md) |
-| Understand components and boundaries | [Architecture](docs/architecture.md) |
-| Configure accounts and credentials | [Credentials](docs/credentials.md) |
-| Manage PostgreSQL, backups or a cluster rebuild | [PostgreSQL](docs/postgresql.md) · [Persistent storage](docs/database-storage.md) |
-| Understand past decisions and failures | [Ingestion retrospective](docs/retrospectives/0001-garmin-api-integration.md) · [AI chat retrospective](docs/retrospectives/0002-ai-chat-integration.md) |
-| Contribute or review changes | [Contribution guide](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) |
+[Documentation index](docs/README.md) · [Local operations](docs/local-operations.md) ·
+[Credentials](docs/credentials.md) · [PostgreSQL](docs/postgresql.md) ·
+[Changelog](CHANGELOG.md)
 
 ## Contributions welcome
 
@@ -133,46 +126,3 @@ Interested in Java, Python, Airflow, Kubernetes, or data engineering? Contributi
 Build incrementally, with clear component boundaries, testable business logic, data integrity, and operational reliability. Add infrastructure only where it serves a practical need.
 
 This is an independent learning and portfolio project, **not a medical diagnosis or treatment service**.
-
-<details>
-<summary>Links for existing README bookmarks</summary>
-
-Operational sections have moved. These anchors keep earlier README links useful.
-
-<a id="quick-start"></a>
-- [Quick start](docs/getting-started.md#quick-start)
-
-<a id="prerequisites"></a>
-- [Prerequisites](docs/getting-started.md#prerequisites)
-
-<a id="1-configure-credentials-once"></a>
-- [1. Configure credentials once](docs/getting-started.md#1-configure-credentials-once)
-
-<a id="2-prepare-the-cluster"></a>
-- [2. Prepare the cluster](docs/getting-started.md#2-prepare-the-cluster)
-
-<a id="3-deploy-postgresql-and-airflow"></a>
-- [3. Deploy PostgreSQL and Airflow](docs/getting-started.md#3-deploy-postgresql-and-airflow)
-
-<a id="one-command-alternative"></a>
-- [One-command alternative](docs/getting-started.md#one-command-alternative)
-
-<a id="local-hardware-and-vm-capacity"></a>
-- [Local hardware and VM capacity](docs/local-operations.md#local-hardware-and-vm-capacity)
-
-<a id="colima-and-docker-configuration"></a>
-- [Colima and Docker configuration](docs/local-operations.md#colima-and-docker-configuration)
-
-<a id="cpu-scheduling-and-troubleshooting"></a>
-- [CPU scheduling and troubleshooting](docs/local-operations.md#cpu-scheduling-and-troubleshooting)
-
-<a id="verified-local-configuration-2026-11-17"></a>
-- [Verified local configuration (2026-11-17)](docs/verification/0076-local-capacity-reference.md#verified-local-configuration-2026-11-17)
-
-<a id="4-run-the-pipeline"></a>
-- [4. Run the pipeline](docs/ingestion-guide.md#4-run-the-pipeline)
-
-<a id="development-and-verification"></a>
-- [Development and verification](docs/ingestion-guide.md#development-and-verification)
-
-</details>

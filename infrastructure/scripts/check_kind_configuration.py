@@ -91,7 +91,7 @@ def check(cluster: str, path: Path, allow_missing: bool) -> bool:
     expected_ports(expected)
     exists = cluster in output("kind", "get", "clusters").splitlines()
     if not exists and not allow_missing:
-        raise ValueError("The cluster is absent; use make stack-up for startup")
+        raise ValueError("The cluster is absent; use make kuber for startup")
     if exists:
         names = output("kind", "get", "nodes", "--name", cluster).splitlines()
         if names != [f"{cluster}-control-plane"]:
@@ -123,7 +123,7 @@ def main() -> None:
                  "For creation-time changes, back up both databases and preserve the original\n"
                  "credentials.local.json/Fernet key before an explicit rebuild. Nothing was deleted.\n"
                  "See docs/database-storage.md#explicit-rebuild-after-migration-55.")
-    print("kind configuration matches; cluster retained" if exists else "Cluster absent; stack-up can create it")
+    print("kind configuration matches; cluster retained" if exists else "Cluster absent; kuber can create it")
 
 
 if __name__ == "__main__":

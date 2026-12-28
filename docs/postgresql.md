@@ -6,36 +6,15 @@ use separate host-backed volumes that survive kind node recreation (#58).
 
 ## Setup and account configuration
 
-Start with the existing template:
-
-```bash
-cp config/credentials.example.json config/credentials.local.json
-chmod 600 config/credentials.local.json
-```
-
-Fill in the local values once, using **existing** passwords and the original
-Fernet key for an existing encrypted cluster. For a fresh local setup, leave
-`"fernet_key": ""`; no key generation is required and Airflow stores connection
-passwords unencrypted in metadata. With storage/kind prepared, deploy with:
-
-```bash
-make postgresql-up
-make infra-up
-```
-
-`postgresql-up` reads only the three analytics passwords and works without a
-Garmin API key. It validates configuration/live Secrets before Kubernetes changes,
-deploys the pinned chart, authenticates existing application logins before role
-changes, applies `roles.sql`, and initializes only unset passwords noninteractively.
-`infra-up` uses the same file for Airflow's PostgreSQL credentials/Fernet key and
-passwords for the two managed Garmin connection definitions in
-`config/connections.example.json`. No normal-setup password prompts or manually
-copied `config/connections.json` passwords remain. See the
-[complete credential mapping and adoption instructions](credentials.md).
+Start with [Getting Started](getting-started.md). `make kuber` creates missing
+Secrets. `make postgres` requires the analytics Secret, deploys the pinned chart,
+applies roles and checks the local endpoint. It needs no Airflow services.
+See the [credential mapping](credentials.md) for adopting existing values.
 
 | Account | Purpose | Local password entry |
 | --- | --- | --- |
 | `garmin_analytics` | Bootstrap superuser; trusted setup/backup/restore | `postgresql.garmin_analytics_password` |
+| `garmin_chat_app` | Initialized by `make chat` for staging reads and Chat sessions | `postgresql.garmin_chat_app_password` |
 | `garmin_owner` | NOLOGIN owner; holds schemas and application objects | None |
 | `garmin_schema_manager` | Dedicated schema setup login; can SET ROLE to owner | `postgresql.garmin_schema_manager_password` |
 | `garmin_loader` | Staging SELECT/INSERT/UPDATE/DELETE and sequence access | `postgresql.garmin_loader_password` |
@@ -49,7 +28,7 @@ Secret conflicts identify the local entry without printing values; API errors st
 setup instead of being treated as missing Secrets.
 
 Roles/grants remain in `infrastructure/postgresql/roles.sql`. `make postgresql-roles`
-reapplies them and checks/initializes application passwords from the local file.
+reapplies them and checks/initializes schema and loader passwords from the local file.
 Existing password-bearing roles must authenticate through the Service before any
 role/grant changes. Native `psql` handles client-side password encryption from
 stdin with no TTY and captured output. Plaintext passwords are not interpolated
@@ -78,7 +57,7 @@ removed automatically; retain it until any older consumers have been reviewed.
 | PVC / static PV | `garmin-postgresql-data`, 5 GiB, ReadWriteOnce, Retain |
 | Host data | `data/postgresql/garmin-analytics/pgdata` |
 
-The chart values adapt the official image to UID/GID 999, its data directory,
+The chart values use the host UID supplied by Make and group 999, its data directory,
 `POSTGRES_DB`, a writable root filesystem, and readiness without Bitnami's
 initialization marker. The fixed PostgreSQL 17 image/major is unchanged.
 `global.security.allowInsecureImages=true` permits this non-Bitnami image; it does
@@ -135,7 +114,7 @@ file (`config/credentials.local.json`) with its original Fernet key as well. Do 
 automatically invoke the old dump-restore sequence on an already migrated database.
 
 kind/Docker cannot add host-port bindings to an existing node container.
-`make postgresql-up` fails **before applying resources** when the mapping is
+`make postgres` fails **before applying resources** when the mapping is
 missing or is not bound to `127.0.0.1`. It never deletes/recreates a cluster,
 changes a PVC, or starts a temporary port-forward to work around this check.
 
@@ -164,16 +143,11 @@ PVC contents you need (for example Airflow logs). Backups include credentials an
 private data: keep them local, protected, and outside the cluster. Check command
 exit codes and test restore; a nonempty file alone does not prove a usable backup.
 
-**Only after checking all required backups**, manually recreate with the updated
-`infrastructure/kind/cluster.yaml` (`make cluster-delete`, then
-`make cluster-create`). Recreate namespaces and create missing Secrets from the
-private setup file before starting PostgreSQL/Airflow, so encrypted connections and bootstrap
-passwords remain valid. Restore database contents as the bootstrap admin, not as
-`garmin_loader`. For analytics objects restore with ownership assigned to
-`garmin_owner` (for example `pg_restore --no-owner --role=garmin_owner` after role
-setup), reapply `make postgresql-roles`, and retain the configured role passwords.
-Restore Airflow metadata before resuming its DAGs. Run `make postgresql-up`,
-run `make infra-up` to derive both application connections, and verify clients after recovery.
+Follow the [storage guide](database-storage.md) for the appropriate recovery
+path. A retained host database can be reattached after an explicit rebuild.
+A legacy node-local database requires a verified dump and restore. Use the
+bootstrap administrator for restore and preserve object ownership, role
+passwords and the original Fernet setting.
 
 ## Roll back a deployment
 
@@ -187,7 +161,7 @@ Rollback restores the Helm-managed StatefulSet and other release resources and w
 It reuses the same PVC and Secret. A first installation has no previous revision;
 rollback then fails without deleting storage. Helm rollback creates a new revision
 in release history. To reapply the checked-out chart after a rollback, run
-`make postgresql-up` again.
+`make postgres` again.
 
 Rollback does **not** undo SQL writes, schema changes, password changes, or restore
 a database snapshot. It does not affect Airflow metadata, Garmin credentials, or
@@ -197,9 +171,9 @@ not a database-version migration mechanism.
 
 ## Verify persistence
 
+Use a disposable full stack with Airflow running and Connections imported.
+
 ```bash
-make postgresql-up
-make infra-up
 make postgresql-verify
 ```
 
@@ -233,13 +207,13 @@ kubectl --context kind-garmin-ai-analytics -n garmin-analytics \
   scale deployment/garmin-postgresql --replicas=0
 kubectl --context kind-garmin-ai-analytics -n garmin-analytics \
   wait --for=delete pod -l app.kubernetes.io/name=garmin-postgresql --timeout=120s
-make postgresql-up
+make postgres
 make postgresql-verify
 ```
 
 The upgrade replaces the old Deployment with the StatefulSet, while keeping the
 same Secret, PVC, image version, and PostgreSQL data directory. New installations
-only need `make postgresql-up`. Rollback verification stays within Bitnami chart
+only need `make postgres`. Rollback verification stays within Bitnami chart
 revisions; do not roll back to the earlier custom chart while the StatefulSet is
 running, because that transition requires stopping the active controller first.
 
@@ -313,7 +287,7 @@ No metric columns, event tables, or timestamp columns are created here.
 The current LocalExecutor runs Python tasks in the scheduler. Its Helm values
 mount the existing kind node directory `/mnt/garmin-raw-data` read-only at
 `/data/raw/garmin`; Makefile passes the archive's host GID as a scheduler
-supplemental group. Apply the updated Helm values using `make infra-up` before
+supplemental group. Apply the updated Helm values using `make airflow` before
 running the loader on an existing deployment. Direct Helm users must also pass
 `--set 'scheduler.securityContexts.pod.supplementalGroups[0]=<archive-host-gid>'`.
 No new PVC, database schema, or credential change is required by the loader.

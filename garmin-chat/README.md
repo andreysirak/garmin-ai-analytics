@@ -50,29 +50,15 @@ The existing kind cluster runs three single-replica Deployments in
 
 The backend uses Java 25, Spring JDBC, Bean Validation and Actuator; the frontend
 uses React, Vite and Nginx. A custom Helm chart manages the chat components.
-The pinned default model is quantized Qwen 2.5 1.5B Instruct; model and resource
-settings are configurable. See [configuration and prerequisites](docs/setup.md#configuration-and-prerequisites)
-and the [configuration reference](docs/configuration.md) before choosing a larger model or context window.
+See the [configuration reference](docs/configuration.md) for the Qwen3 4B
+default, context window and resource settings.
 
 ## Run locally
 
-1. Complete the [project installation](../docs/getting-started.md) and load
-   sleep and daily-summary records into PostgreSQL.
-2. Follow [chat setup](docs/setup.md): check prerequisites, create or reuse the
-   application role and schema, save private credentials and profile, and
-   create or update the Kubernetes Secret as documented.
-3. Run `make chat-up`. It builds/loads app images, deploys the Helm release,
-   waits for model initialization and starts frontend forwarding.
-
-Open the address printed by `kubectl`, normally **http://127.0.0.1:5173**.
-Keep that terminal open. Ctrl+C stops forwarding; the Pods keep running.
-Use `make chat-ui` to reconnect without rebuilding or deploying again.
-
-Deployment and model initialization details, timeout settings, Secret migration
-instructions and readiness commands are in the [setup guide](docs/setup.md).
-The model cache survives Pod replacement; kind's node-local model storage does
-not survive cluster deletion. See the [database storage guide](../docs/database-storage.md)
-for the separate persistence behaviour of PostgreSQL.
+Follow [Getting Started](../docs/getting-started.md) for a synthetic or personal
+dataset. Airflow is optional. `make chat` deploys the stack and waits for model
+setup. Start forwarding separately with `make chat-ui`.
+See [deployment details](docs/setup.md) for database grants and diagnostics.
 
 ## Quality and evaluation
 

@@ -89,21 +89,54 @@ def check_node_mount(node: dict, directory: Path, database: str) -> None:
         raise ValueError(f"{database}: incorrect or read-only kind bind mount")
 
 
-def check_node(cluster: str) -> None:
-    """Verify both node mounts against the host identities before deployment."""
+def check_node(cluster: str, only: str | None = None) -> dict:
+    """Verify selected node mounts against host identities before deployment."""
     name = f"{cluster}-control-plane"
     node = json.loads(run(["docker", "inspect", name]))[0]
     for database, settings in DATABASES.items():
+        if only and database != only:
+            continue
         directory = STORAGE_ROOT / database
         check_node_mount(node, directory, database)
         actual = run(["docker", "exec", name, "cat", f"{settings['node_path']}/{MARKER}"])
         if actual != volume_identity(directory, database):
             raise ValueError(f"{database}: kind does not see the expected host storage")
+    return node
+
+
+def check_destroy(cluster: str) -> None:
+    """Show every bound PV and reject unexpected storage for data we promise to keep."""
+    node = check_node(cluster)
+    expected = {
+        "airflow/airflow-dags": "/mnt/airflow-dags",
+        "airflow-jobs/garmin-raw-data": "/mnt/garmin-raw-data",
+        "airflow/airflow-postgresql-data": DATABASES["airflow"]["node_path"],
+        "garmin-analytics/garmin-postgresql-data": DATABASES["garmin-analytics"]["node_path"],
+    }
+    mounts = {m["Destination"]: Path(m["Source"]).resolve()
+              for m in node["Mounts"] if m["Type"] == "bind"}
+    for target, directory in (("/mnt/garmin-raw-data", "data/raw/garmin"), ("/mnt/airflow-dags", "airflow/dags")):
+        if mounts.get(target) != (ROOT / directory).resolve():
+            raise ValueError(f"Cannot verify host mount for {target}")
+    volumes = json.loads(run(["kubectl", "--context", f"kind-{cluster}", "get", "pv", "-o", "json"]))
+    for volume in volumes["items"]:
+        spec = volume["spec"]
+        claim = spec.get("claimRef", {})
+        name = f"{claim.get('namespace')}/{claim.get('name')}"
+        path = spec.get("hostPath", {}).get("path")
+        if name in expected and path == expected[name]:
+            print(f"{name}: host files retained at {mounts[path]}")
+        elif (name in ("airflow/airflow-logs", "garmin-analytics/garmin-chat-models")
+              and spec.get("storageClassName") == "standard"
+              and path and path.startswith("/var/local-path-provisioner/")):
+            print(f"{name}: expect loss of cluster-local files ({path})")
+        else:
+            raise ValueError(f"Unverified PV {volume['metadata']['name']} ({name}). Back up and review before deletion")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "check-host", "check", "identity"])
+    parser.add_argument("action", choices=["prepare", "check-host", "check", "check-destroy", "identity"])
     parser.add_argument("--cluster", default="garmin-ai-analytics")
     parser.add_argument("--context")
     parser.add_argument("--database", choices=DATABASES)
@@ -111,6 +144,9 @@ def main() -> None:
     if args.context is not None and args.context != f"kind-{args.cluster}":
         parser.error("The Kubernetes context must match the checked kind cluster")
     try:
+        if args.action == "check-destroy":
+            check_destroy(args.cluster)
+            return
         if args.action == "identity":
             if not args.database:
                 parser.error("identity requires --database")
@@ -118,15 +154,15 @@ def main() -> None:
             return
         if os.getuid() == 0:
             raise ValueError("Run local database storage setup as a non-root host user")
-        for database in DATABASES:
+        for database in ([args.database] if args.database else DATABASES):
             directory = STORAGE_ROOT / database
             if args.action == "prepare":
                 prepare(directory, database)
             check_host(directory, database, os.getgid())
         if args.action == "check":
-            check_node(args.cluster)
+            check_node(args.cluster, args.database)
     except ValueError as exception:
-        sys.exit(f"{exception}. PostgreSQL must not start; see docs/database-storage.md.")
+        sys.exit(f"{exception}. Operation stopped; see docs/database-storage.md.")
     except (OSError, IndexError, subprocess.CalledProcessError):
         sys.exit(
             "Database storage check failed; PostgreSQL must not start. Check prepared directories, "
