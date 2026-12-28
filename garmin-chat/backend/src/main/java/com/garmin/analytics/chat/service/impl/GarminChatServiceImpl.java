@@ -1,61 +1,42 @@
 package com.garmin.analytics.chat.service.impl;
 
-import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.model.ChatAnswer;
 import com.garmin.analytics.chat.service.ConversationService;
 import com.garmin.analytics.chat.service.GarminChatService;
-import java.time.Clock;
-import java.time.LocalDate;
-import java.util.List;
 import java.util.UUID;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.model.tool.ToolCallLimitExceededException;
 import org.springframework.ai.model.tool.ToolExecutionResult;
 import org.springframework.ai.session.advisor.SessionAdvisors;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 @Service
 public class GarminChatServiceImpl implements GarminChatService {
 
   private final ChatClient chatClient;
-  private final GarminChatProperties properties;
-  private final Clock clock;
   private final ConversationService conversations;
-  private final List<Advisor> conversationAdvisors;
 
-  public GarminChatServiceImpl(ChatClient garminChatClient,
-      GarminChatProperties properties, Clock clock,
-      ConversationService conversations,
-      @Qualifier("conversationAdvisors") List<Advisor> conversationAdvisors) {
-    this.conversations = conversations;
-    this.conversationAdvisors = conversationAdvisors;
+  public GarminChatServiceImpl(ChatClient garminChatClient, ConversationService conversations) {
     this.chatClient = garminChatClient;
-    this.properties = properties;
-    this.clock = clock;
+    this.conversations = conversations;
   }
 
   @Override
-  public ChatAnswer answer(UUID owner, UUID conversation, UUID requestId, String question) {
-    conversations.begin(owner, conversation, requestId);
+  public ChatAnswer answer(UUID owner, UUID conversationId, UUID requestId, String question) {
+    conversations.begin(owner, conversationId, requestId);
     try {
-      var result = ask(question, conversation);
-      conversations.complete(conversation, requestId);
+      var result = ask(question, conversationId);
+      conversations.complete(conversationId, requestId);
       return result;
     } catch (RuntimeException failure) {
-      conversations.fail(conversation, requestId);
+      conversations.fail(conversationId, requestId);
       throw failure;
     }
   }
 
-  private ChatAnswer ask(String question, UUID conversation) {
-    var today = LocalDate.now(clock.withZone(properties.timezone()));
+  private ChatAnswer ask(String question, UUID conversationId) {
     var response = chatClient.prompt()
-        .system(spec -> spec.param("today", today).param("timezone", properties.timezone())
-            .param("maxQueryDays", properties.maxQueryDays()))
-        .advisors(conversationAdvisors)
-        .advisors(SessionAdvisors.session(conversation.toString()))
+        .advisors(SessionAdvisors.session(conversationId.toString()))
         .user(question)
         .call()
         .chatResponse();

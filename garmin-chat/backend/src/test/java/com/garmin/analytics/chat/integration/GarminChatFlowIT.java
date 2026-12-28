@@ -2,6 +2,7 @@ package com.garmin.analytics.chat.integration;
 
 import static com.garmin.analytics.chat.support.ChatTestSupport.DATES;
 import static com.garmin.analytics.chat.support.ChatTestSupport.JSON;
+import static com.garmin.analytics.chat.support.ChatTestSupport.PROPERTIES;
 import static com.garmin.analytics.chat.support.ChatTestSupport.YESTERDAY;
 import static com.garmin.analytics.chat.support.ChatTestSupport.answer;
 import static com.garmin.analytics.chat.support.ChatTestSupport.response;
@@ -25,6 +26,9 @@ import com.garmin.analytics.chat.model.summary.GarminDailySummarySectionRecord;
 import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -57,6 +61,31 @@ class GarminChatFlowIT {
     assertThat(answer(chat, "What is a mile?"))
         .isEqualTo(new ChatAnswer("A mile is about 1.61 kilometres.", null, null));
     assertThat(modelCalls).hasValue(1);
+    verifyNoInteractions(summary, sleep);
+  }
+
+  @Test
+  void resolvesTheCurrentDateForEachRequestInTheConfiguredTimezone() {
+    var clock = mock(Clock.class);
+    when(clock.withZone(PROPERTIES.timezone())).thenReturn(
+        Clock.fixed(Instant.parse("2026-11-16T22:59:59Z"), PROPERTIES.timezone()),
+        Clock.fixed(Instant.parse("2026-11-16T23:00:01Z"), PROPERTIES.timezone()));
+    var systemMessages = new ArrayList<String>();
+    var chat = service(summary, sleep, prompt -> {
+      systemMessages.add(prompt.getSystemMessage().getText());
+      return response("Hello.");
+    }, clock);
+    var owner = UUID.randomUUID();
+    var conversationId = UUID.randomUUID();
+
+    chat.answer(owner, conversationId, UUID.randomUUID(), "Hello");
+    chat.answer(owner, conversationId, UUID.randomUUID(), "Hello again");
+
+    assertThat(systemMessages).hasSize(2);
+    assertThat(systemMessages.get(0))
+        .contains("Today is 2026-11-16 in Europe/Oslo. Each Garmin tool call accepts at most 31");
+    assertThat(systemMessages.get(1))
+        .contains("Today is 2026-11-17 in Europe/Oslo. Each Garmin tool call accepts at most 31");
     verifyNoInteractions(summary, sleep);
   }
 

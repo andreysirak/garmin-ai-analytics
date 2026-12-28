@@ -16,6 +16,8 @@ import com.garmin.analytics.chat.service.summary.impl.GarminDailySummaryServiceI
 import com.garmin.analytics.chat.tools.sleep.GarminSleepTools;
 import com.garmin.analytics.chat.tools.summary.GarminDailySummaryTools;
 import io.micrometer.observation.ObservationRegistry;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -64,11 +66,11 @@ public final class ChatTestSupport {
 
   public static GarminChatService service(GarminDailySummaryRepository summary,
       GarminSleepRepository sleep, ChatModel model) {
-    return buildService(summary, sleep, model);
+    return service(summary, sleep, model, CLOCK);
   }
 
-  private static GarminChatService buildService(GarminDailySummaryRepository summary,
-      GarminSleepRepository sleep, ChatModel model) {
+  public static GarminChatService service(GarminDailySummaryRepository summary,
+      GarminSleepRepository sleep, ChatModel model, Clock clock) {
     var configuration = new OllamaChatConfiguration();
     var ollamaStub = new ChatModel() {
       @Override
@@ -84,17 +86,21 @@ public final class ChatTestSupport {
     var manager = ToolCallingManager.builder()
         .toolExecutionExceptionProcessor(configuration.garminToolExecutionExceptionProcessor())
         .build();
-    var sleepTools = new GarminSleepTools(new GarminSleepServiceImpl(sleep, PROPERTIES, CLOCK));
+    var sleepTools = new GarminSleepTools(new GarminSleepServiceImpl(sleep, PROPERTIES, clock));
     var summaryTools = new GarminDailySummaryTools(
-        new GarminDailySummaryServiceImpl(summary, PROPERTIES, CLOCK));
+        new GarminDailySummaryServiceImpl(summary, PROPERTIES, clock));
     var advisors = new AdvisorConfiguration();
-    var chatClient = configuration.garminChatClient(
-        ChatClient.builder(ollamaStub, ObservationRegistry.NOOP, null, null,
-            ToolCallingAdvisor.builder().toolCallingManager(manager)),
-        sleepTools, summaryTools, new ClassPathResource("prompts/garmin-tool-chat-system.txt"),
-        advisors.promptBudget(8192, PROPERTIES, sleepTools, summaryTools));
-    return new GarminChatServiceImpl(chatClient, PROPERTIES, CLOCK,
-        mock(ConversationService.class), advisors.conversationAdvisors(inMemorySessions(), 2048));
+    try {
+      var chatClient = configuration.garminChatClient(
+          ChatClient.builder(ollamaStub, ObservationRegistry.NOOP, null, null,
+              ToolCallingAdvisor.builder().toolCallingManager(manager)),
+          sleepTools, summaryTools, new ClassPathResource("prompts/garmin-tool-chat-system.txt"),
+          PROPERTIES, clock, advisors.conversationAdvisors(inMemorySessions(), 2048),
+          advisors.promptBudget(8192, PROPERTIES, sleepTools, summaryTools));
+      return new GarminChatServiceImpl(chatClient, mock(ConversationService.class));
+    } catch (IOException failure) {
+      throw new UncheckedIOException(failure);
+    }
   }
 
   public static SessionService inMemorySessions() {
