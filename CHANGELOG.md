@@ -8,6 +8,9 @@
   `make airflow` and `make chat` stages (#134). Use `make chat-ui` separately.
   See [Getting Started](docs/getting-started.md) for the expanded credentials
   check, synthetic readings, scoped restarts and confirmed cluster deletion.
+  Find UI and password commands under ACCESS. Automatic Chat setup checks
+  the standard database mapping before SQL. Use [manual Helm deployment](garmin-chat/docs/setup.md#manual-helm-deployment)
+  for a custom database or Secret.
 
 - Set Garmin Chat’s default Ollama model to `qwen3:4b-instruct-2507-q4_K_M`
   with a 4.5 GiB memory limit and an 8,192-token context.

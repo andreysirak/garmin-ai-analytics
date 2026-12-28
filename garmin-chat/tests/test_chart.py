@@ -127,6 +127,23 @@ class ChartTest(unittest.TestCase):
                     self.assertEqual(environment(container)["GARMIN_CHAT_DB_PASSWORD"]["valueFrom"]
                                      ["secretKeyRef"]["name"], "custom-reader")
 
+    def test_manual_helm_deployment_uses_custom_database_and_secret_keys(self):
+        url = "jdbc:postgresql://custom-db:5432/other"
+        overrides = ["--set-string", f"database.url={url},database.existingSecret=custom-reader",
+                     "--set-string", "database.usernameKey=user,database.passwordKey=pass,database.profileIdKey=id"]
+        result = render(*overrides)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        resources = [item for item in yaml.safe_load_all(result.stdout) if item]
+        config = next(item["data"] for item in resources if item["kind"] == "ConfigMap")
+        self.assertEqual(config["GARMIN_CHAT_DB_URL"], url)
+        backend = next(item for item in resources if item["kind"] == "Deployment"
+                       and item["metadata"]["name"] == "garmin-chat-backend")
+        env = environment(backend["spec"]["template"]["spec"]["containers"][0])
+        for name, key in (("GARMIN_CHAT_DB_USERNAME", "user"), ("GARMIN_CHAT_DB_PASSWORD", "pass"),
+                          ("GARMIN_CHAT_PROFILE_ID", "id")):
+            self.assertEqual(env[name]["valueFrom"]["secretKeyRef"], {"name": "custom-reader", "key": key})
+        self.assertNotEqual(render(*overrides, "--set", "localBootstrap=true").returncode, 0)
+
     def test_wrong_namespace_and_unpinned_image_are_rejected(self):
         for kwargs, overrides in [({"namespace": "default"}, []),
                                   ({}, ["--set", "ollama.image=ollama/ollama:latest"])]:

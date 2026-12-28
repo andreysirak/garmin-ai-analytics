@@ -28,7 +28,11 @@ if tool == "kubectl":
     elif "secret" in args:
         if os.environ.get("MISSING_SECRET"):
             sys.exit()
-        print(json.dumps({"data": {"password": "c3ludGhldGlj"}}))
+        if "airflow-simple-auth" in args:
+            import base64
+            print(base64.b64encode(b'{"admin":"synthetic-ui"}').decode())
+        else:
+            print(json.dumps({"data": {"password": "c3ludGhldGlj"}}))
     elif "get" in args:
         sys.exit(1 if os.environ.get("MISSING") else 0)
     elif "apply" in args or "create" in args:
@@ -133,13 +137,37 @@ class StackCommandsTest(unittest.TestCase):
     def goals(self, calls):
         return [call["args"] for call in calls if call["tool"] == "fake-make"]
 
-    def test_help_starts_with_the_independent_stages_and_lifecycle(self):
-        result, _ = self.invoke("help")
+    def test_help_starts_with_bootstrap_lifecycle_and_access(self):
+        result, calls = self.invoke("help")
+        self.assertEqual(calls, [])
+        sections = result.stdout.strip().split("\n\n")
+        self.assertEqual([section.splitlines()[0] for section in sections[:3]],
+                         ["BOOTSTRAP", "LIFECYCLE", "ACCESS"])
         commands = [line.split()[1] for line in result.stdout.splitlines() if line.startswith("  make ")]
-        self.assertEqual(commands[:8], ["kuber", "postgres", "airflow", "chat", "destroy",
-                                        "restart-chat", "restart-airflow", "restart-postgres"])
+        self.assertEqual(commands[:12], [
+            "kuber", "postgres", "airflow", "chat", "destroy", "restart-chat", "restart-airflow",
+            "restart-postgres", "chat-ui", "airflow-ui", "airflow-password", "postgresql-password",
+        ])
+        self.assertEqual(len(set(commands)), len(commands))
+        self.assertIn("preserve verified host data", sections[1])
+        self.assertIn("MAINTENANCE", sections[-1])
+        for role in ("loader", "schema-manager"):
+            self.assertRegex(sections[-1], rf"make postgresql-{role}-password +Rotate")
         for command in commands:
             self.assertIn(f"\n{command}:", (ROOT / "Makefile").read_text())
+
+    def test_password_display_only_reads_the_requested_secret(self):
+        for target, secret, value in (
+            ("airflow-password", "airflow-simple-auth", "synthetic-ui"),
+            ("postgresql-password", "garmin-postgresql", "synthetic"),
+        ):
+            with self.subTest(target=target):
+                result, calls = self.invoke(target)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), value)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0]["tool"], "kubectl")
+                self.assertEqual(calls[0]["args"][4:7], ["get", "secret", secret])
 
     def test_deployments_never_run_an_earlier_stage(self):
         for target, release in (("postgres", "garmin-postgresql"), ("airflow", "airflow"), ("chat", "garmin-chat")):

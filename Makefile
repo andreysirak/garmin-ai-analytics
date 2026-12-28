@@ -33,7 +33,7 @@ AIRFLOW_POSTGRESQL_STORAGE_USER := --set postgresql.primary.podSecurityContext.r
 CHAT_CHART := infrastructure/helm/garmin-chat
 CHAT_RELEASE := garmin-chat
 CHAT_VALUES ?= $(wildcard garmin-chat/values.local.yaml)
-CHAT_VALUES_FLAG = $(if $(strip $(CHAT_VALUES)),-f "$(CHAT_VALUES)")
+CHAT_BOOTSTRAP_FLAGS := $(if $(strip $(CHAT_VALUES)),-f "$(CHAT_VALUES)") --set localBootstrap=true
 CHAT_FRONTEND_IMAGE := garmin-chat-frontend:local
 CHAT_BACKEND_IMAGE := garmin-chat-backend:local
 CHAT_PORT ?= 5173
@@ -79,10 +79,16 @@ help:
 	  '  make chat              Garmin Chat + Ollama' \
 	  '' \
 	  'LIFECYCLE' \
-	  '  make destroy           Destroy local Kubernetes stack (keep local data)' \
+	  '  make destroy           Destroy local Kubernetes stack; preserve verified host data' \
 	  '  make restart-chat      Restart backend + frontend' \
 	  '  make restart-airflow   Restart Airflow services' \
 	  '  make restart-postgres  Restart analytics PostgreSQL' \
+	  '' \
+	  'ACCESS' \
+	  '  make chat-ui              Forward Garmin Chat to localhost' \
+	  '  make airflow-ui           Open Airflow' \
+	  '  make airflow-password     Show the existing Airflow admin password' \
+	  '  make postgresql-password  Show the existing analytics administrator password' \
 	  '' \
 	  'INFRASTRUCTURE AND DIAGNOSTICS' \
 	  '  make cluster-status    Show kind nodes' \
@@ -99,8 +105,6 @@ help:
 	  '  make postgresql-rollback      Roll back Helm release (POSTGRESQL_REVISION=N)' \
 	  '' \
 	  'AIRFLOW AND DAGS' \
-	  '  make airflow-ui               Open localhost:8080' \
-	  '  make airflow-password         Print the admin password' \
 	  '  make airflow-logs             Follow scheduler logs' \
 	  '  make airflow-connections-import  Import missing Connections' \
 	  '  make test-infra               Run the kubernetes_hello smoke DAG' \
@@ -121,7 +125,6 @@ help:
 	  '  make kind-load-chat-images    Build and load both Chat images' \
 	  '' \
 	  'CHAT AND AI EVALUATION' \
-	  '  make chat-ui                  Forward frontend (CHAT_PORT=5173)' \
 	  '  make chat-sample-data         Seed a fresh synthetic database only' \
 	  '  make chat-validate            Lint and test Chat deployment offline' \
 	  '  make chat-unit-test           Run backend unit tests' \
@@ -137,7 +140,6 @@ help:
 	  '  make docs-check               Check local Markdown links and anchors' \
 	  '  make analytics-credentials-check  Compare analytics credentials' \
 	  '  make airflow-credentials-check    Compare Airflow credentials' \
-	  '  make postgresql-password          Print bootstrap password' \
 	  '  make postgresql-loader-password   Rotate loader password interactively' \
 	  '  make postgresql-schema-manager-password  Rotate schema password interactively'
 
@@ -185,12 +187,14 @@ airflow: airflow-credentials-check
 
 chat:
 	@if [ -n "$(CHAT_VALUES)" ]; then test -f "$(CHAT_VALUES)" || { echo "CHAT_VALUES file not found: $(CHAT_VALUES)"; exit 1; }; fi
-	helm lint $(CHAT_CHART) --strict --namespace $(POSTGRESQL_NAMESPACE) $(CHAT_VALUES_FLAG)
+	helm lint $(CHAT_CHART) --strict --namespace $(POSTGRESQL_NAMESPACE) $(CHAT_BOOTSTRAP_FLAGS) || { \
+		echo "Check Chat values. make chat requires the default database URL, Secret and keys." >&2; \
+		echo "For manual Helm setup see garmin-chat/docs/setup.md." >&2; exit 1; }
 	$(MAKE) postgres-ready
 	KUBE_CONTEXT="$(CONTEXT)" python3 infrastructure/scripts/configure_postgresql_roles.py --chat --file "$(CREDENTIALS_FILE)"
 	$(MAKE) kind-load-chat-images
 	$(HELM) upgrade --install $(CHAT_RELEASE) $(CHAT_CHART) \
-		--namespace $(POSTGRESQL_NAMESPACE) $(CHAT_VALUES_FLAG) \
+		--namespace $(POSTGRESQL_NAMESPACE) --reset-values $(CHAT_BOOTSTRAP_FLAGS) \
 		--set-string frontend.image=$(CHAT_FRONTEND_IMAGE) --set-string backend.image=$(CHAT_BACKEND_IMAGE) \
 		--set-string buildId="$$(python3 -c 'import uuid; print(uuid.uuid4())')" \
 		--wait --wait-for-jobs --timeout 30m

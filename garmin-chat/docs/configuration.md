@@ -15,6 +15,9 @@
 | `ollama.contextLength` | 8192; used by both Spring AI and Ollama |
 | `ollama.model` | `qwen3:4b-instruct-2507-q4_K_M` |
 | `ollama.resources` | CPU request 250m / limit 2; memory request 1536Mi / limit 4608Mi (4.5 GiB) |
+| `database.url` | `jdbc:postgresql://garmin-postgresql.garmin-analytics.svc.cluster.local:5432/garmin_analytics` |
+| `database.usernameKey` | `username` |
+| `database.passwordKey` | `password` |
 | `database.existingSecret` | `garmin-chat-database` |
 | `database.profileIdKey` | `profile-id` |
 
@@ -48,6 +51,19 @@ The local file is ignored by Git and optional. It can change model, context,
 resources, timezone and response reserve. It contains no fixed dates or personal
 profile ID. Existing overrides are preserved. Offline checks do not deploy workloads.
 
+## Database settings
+
+`make chat` enables `localBootstrap=true` for both Helm lint and deployment.
+Helm checks the merged `database` object against the five defaults above.
+Omitting these settings or specifying the same values works. A different
+value or an extra database field stops automatic setup before PostgreSQL access.
+The release uses chart defaults plus the current overrides. Keep any overrides
+you need in the selected values file.
+
+For a custom URL, Secret or key mapping, use the
+[manual Helm path](setup.md#manual-helm-deployment). Store the login, password
+and profile ID in the referenced Kubernetes Secret. Put only the credential-free
+URL, Secret name and key names in the values file.
 
 ## Storage and context
 

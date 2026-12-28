@@ -90,6 +90,12 @@ Skip this step if the profile already has staging data.
 | `make airflow` | Builds and loads ingestion, auth and Airflow images, deploys Airflow with a separate PostgreSQL server for DAG history and Connections, then imports missing Connections. It leaves existing entries intact. |
 | `make chat` | Checks both staging tables and looks for the configured profile in either one. It prepares the Chat login and session tables, builds and loads the apps, then waits for Ollama, model setup, Spring Boot and React. |
 
+`make chat` prepares only the [standard database and Secret](../garmin-chat/docs/configuration.md#database-settings).
+It checks the merged Helm values before contacting PostgreSQL. Model, context
+and resource overrides still work. For a different database URL, Secret name
+or key names, use [manual Helm deployment](../garmin-chat/docs/setup.md#manual-helm-deployment)
+instead of `make chat`.
+
 Rerun just the relevant stage after changes. Deployments can replace their own
 Pods. Conflicting Secrets and existing login passwords stop setup. Keep the
 working credentials and investigate discrepancies before retrying.
@@ -113,14 +119,22 @@ Airflow, its metadata server or any ingestion jobs.
 
 - **Chat** — run `make chat-ui` in a separate terminal. Open the address on
   the `Forwarding from` line, usually **http://127.0.0.1:5173**. Keep that
-  terminal open. Ctrl+C ends forwarding while the Pods keep running. Keep the
-  browser cookie to reopen saved conversations.
+  terminal open. Ctrl+C ends forwarding while the Pods keep running. Chat uses
+  a browser session cookie, so there is no Chat UI password to retrieve.
 - **Airflow** — `make airflow-ui` prints **http://localhost:8080** and tries
   to open it. Sign in as `admin` using `make airflow-password` in a private
   terminal. The kind port mapping works without a port-forward.
 - **Analytics** — connect a PostgreSQL client to `127.0.0.1:5432`, database
   `garmin_analytics`, with the appropriate [database login](postgresql.md).
-  The metadata server, backend and Ollama use internal Services.
+  To display the existing `garmin_analytics` administrator password, run
+  `make postgresql-password` in a private terminal. The metadata server,
+  backend and Ollama use internal Services.
+
+The two password commands under **ACCESS** in `make help` only read existing
+Secrets. Keep their output out of logs. The **MAINTENANCE** commands
+`make postgresql-loader-password` and `make postgresql-schema-manager-password`
+**rotate** those logins interactively. Use them only for
+[planned credential changes](credentials.md#rebuild-and-explicit-rotation).
 
 ## 6. System status and diagnostics
 
