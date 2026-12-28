@@ -1,7 +1,14 @@
 package com.garmin.analytics.chat.integration;
 
 import static com.garmin.analytics.chat.support.ChatTestSupport.CLOCK;
+import static com.garmin.analytics.chat.support.ChatTestSupport.DATES;
+import static com.garmin.analytics.chat.support.ChatTestSupport.PROPERTIES;
+import static com.garmin.analytics.chat.support.ChatTestSupport.inMemorySessions;
+import static com.garmin.analytics.chat.support.ChatTestSupport.response;
+import static com.garmin.analytics.chat.support.ChatTestSupport.tool;
+import static com.garmin.analytics.chat.support.ChatTestSupport.toolCalls;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -10,9 +17,11 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.garmin.analytics.chat.GarminChatApplication;
+import com.garmin.analytics.chat.config.AdvisorConfiguration;
 import com.garmin.analytics.chat.config.GarminChatProperties;
+import com.garmin.analytics.chat.config.OllamaChatConfiguration;
 import com.garmin.analytics.chat.controller.ChatExceptionHandler;
-import com.garmin.analytics.chat.controller.GarminChatController;
+import com.garmin.analytics.chat.controller.ConversationController;
 import com.garmin.analytics.chat.model.ChatAnswer;
 import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
@@ -25,18 +34,29 @@ import com.garmin.analytics.chat.tools.summary.GarminDailySummaryTools;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.ChatClientRequest;
+import org.springframework.ai.chat.client.ChatClientResponse;
+import org.springframework.ai.chat.client.advisor.api.Advisor;
+import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
+import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.ollama.api.OllamaApi;
+import org.springframework.ai.ollama.api.OllamaChatOptions;
+import org.springframework.ai.session.SessionService;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.JdkClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.autoconfigure.HttpClientsProperties;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -53,7 +73,7 @@ class ChatConfigurationIT {
   void wiresTheActualApplicationAndConfigurationWithoutDatabaseOrOllamaConnections() {
     runner.run(context -> {
       assertThat(context).hasNotFailed();
-      assertThat(context).hasSingleBean(GarminChatController.class);
+      assertThat(context).hasSingleBean(ConversationController.class);
       assertThat(context).hasSingleBean(ChatExceptionHandler.class);
       assertThat(context).hasSingleBean(GarminChatService.class);
       assertThat(context).hasSingleBean(GarminChatServiceImpl.class);
@@ -108,17 +128,72 @@ class ChatConfigurationIT {
             """, MediaType.APPLICATION_JSON));
 
     runner.withBean(OllamaApi.class, () -> api)
+        .withBean("testSessions", SessionService.class, () -> inMemorySessions(),
+            bean -> bean.setPrimary(true))
         .withBean("syntheticClock", Clock.class, () -> CLOCK, bean -> bean.setPrimary(true))
         .withBean("syntheticDailySummaryRepository", GarminDailySummaryRepository.class,
             () -> summary, bean -> bean.setPrimary(true))
         .run(context -> {
           assertThat(context).hasNotFailed();
-          var chat = context.getBean(GarminChatService.class);
-          assertThat(chat.answer("Steps on 2026-01-01?"))
+          var chat = new GarminChatServiceImpl(context.getBean(ChatClient.class),
+              context.getBean(SessionService.class));
+          var owner = UUID.randomUUID();
+          assertThat(chat.answer(owner, chat.create(owner).id(), "Steps on 2026-01-01?"))
               .isEqualTo(new ChatAnswer("No movement readings were recorded.", null, null));
           verify(summary).findMovementByPeriod(123L, date, date);
           server.verify();
         });
+  }
+
+  @Test
+  void runsEachConfiguredAdvisorOncePerApplicableRoundInTheRequiredOrder() throws Exception {
+    var configuration = new OllamaChatConfiguration();
+    var advisors = new AdvisorConfiguration();
+    var sessions = inMemorySessions();
+    var sessionAdvisors = advisors.conversationAdvisors(sessions, 2048);
+    var invocations = new ArrayList<String>();
+    var turn = recordingAdvisor(sessionAdvisors.get(0), invocations);
+    var memory = recordingAdvisor(sessionAdvisors.get(1), invocations);
+    var sleepTools = new GarminSleepTools(mock(GarminSleepService.class));
+    var summaryTools = new GarminDailySummaryTools(mock(GarminDailySummaryService.class));
+    var budget = recordingAdvisor(advisors.promptBudget(8192, PROPERTIES, sleepTools, summaryTools),
+        invocations);
+    var model = mock(ChatModel.class);
+    when(model.getOptions()).thenReturn(OllamaChatOptions.builder().build());
+    when(model.call(any(Prompt.class)))
+        .thenReturn(toolCalls(tool("get_movement_data", DATES)), response("No readings."));
+    var client = configuration.garminChatClient(ChatClient.builder(model), sleepTools, summaryTools,
+        new ClassPathResource("prompts/garmin-tool-chat-system.txt"), PROPERTIES, CLOCK,
+        List.<Advisor>of(turn, memory), budget);
+    var chat = new GarminChatServiceImpl(client, sessions);
+    var owner = UUID.randomUUID();
+
+    assertThat(chat.answer(owner, chat.create(owner).id(), "Steps?").answer())
+        .isEqualTo("No readings.");
+
+    assertThat(invocations).containsExactly(turn.getName(), memory.getName(), budget.getName(),
+        memory.getName(), budget.getName());
+  }
+
+  private static CallAdvisor recordingAdvisor(Advisor advisor, List<String> invocations) {
+    var delegate = (CallAdvisor) advisor;
+    return new CallAdvisor() {
+      @Override
+      public String getName() {
+        return delegate.getName();
+      }
+
+      @Override
+      public int getOrder() {
+        return delegate.getOrder();
+      }
+
+      @Override
+      public ChatClientResponse adviseCall(ChatClientRequest request, CallAdvisorChain chain) {
+        invocations.add(getName());
+        return delegate.adviseCall(request, chain);
+      }
+    };
   }
 
   @Test
@@ -142,7 +217,7 @@ class ChatConfigurationIT {
   @ValueSource(strings = {
       "GARMIN_CHAT_PROFILE_ID=0", "GARMIN_CHAT_TIMEZONE=Not/A_Timezone",
       "GARMIN_CHAT_RESPONSE_TOKENS=0",
-      "GARMIN_CHAT_MAX_QUERY_DAYS=0", "GARMIN_CHAT_MAX_QUERY_DAYS=-1"
+      "GARMIN_CHAT_MEMORY_TOKENS=0", "GARMIN_CHAT_MAX_QUERY_DAYS=0", "GARMIN_CHAT_MAX_QUERY_DAYS=-1"
   })
   void rejectsInvalidChatConfigurationAtStartup(String override) {
     runner.withPropertyValues(override).run(context -> assertThat(context).hasFailed());

@@ -21,7 +21,8 @@ public class GarminDailySummaryRepositoryPostgresImpl implements GarminDailySumm
   private final ObjectReader payloadReader;
   private final ObjectMapper mapper;
 
-  public GarminDailySummaryRepositoryPostgresImpl(JdbcClient jdbc, ObjectMapper mapper) {
+  public GarminDailySummaryRepositoryPostgresImpl(
+      JdbcClient jdbc, ObjectMapper mapper) {
     this.jdbc = jdbc;
     this.mapper = mapper;
     this.payloadReader = mapper.readerFor(GarminDailySummaryPayload.class);

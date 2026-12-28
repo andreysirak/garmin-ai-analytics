@@ -45,9 +45,10 @@ Use `EVAL_STAGE=routing` or `explanation` for one stage and
 
 Use a dedicated synthetic deployment populated only with invented test
 records. Set its clock, backend revision, model and settings for the experiment
-before the run. The evaluated path is the public `POST /api/chat` endpoint.
-The runner sends only the question and has no database or provider connection
-in this mode.
+before the run. For each trial the runner creates a conversation through
+`POST /api/conversations`, sends the question to its messages endpoint with its
+own session cookie, then deletes the conversation.
+It has no database or provider connection in this mode.
 
 ```sh
 make chat-eval-application EVAL_OUTPUT=data/evaluations/application-001 \
@@ -60,6 +61,10 @@ The backend queries the synthetic database prepared for this deployment.
 Use the expected synthetic records and observed answer to review facts,
 coverage and behavior. If the evidence is insufficient, leave the affected
 checks pending. An independently obtained synthetic trace may help reviewers.
+Interrupted requests, timeouts or failed deletion can leave synthetic sessions
+or conversations behind; see [cleanup guidance](REFERENCE.md#sql-and-application-path).
+Application captures from the former stateless API use a different protocol;
+create a new baseline before comparing results.
 
 ## Review and compare
 

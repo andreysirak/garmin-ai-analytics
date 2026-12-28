@@ -62,6 +62,7 @@ class ChartTest(unittest.TestCase):
         self.assertEqual(config["GARMIN_CHAT_RESPONSE_TOKENS"], "1024")
         self.assertEqual(config["GARMIN_CHAT_MAX_QUERY_DAYS"], "31")
         self.assertEqual(config["OLLAMA_BASE_URL"], "http://garmin-chat-ollama:11434")
+        self.assertEqual(config["GARMIN_CHAT_MEMORY_TOKENS"], "2048")
         backend = self.container("backend")
         for name, key in [("GARMIN_CHAT_DB_USERNAME", "username"),
                           ("GARMIN_CHAT_DB_PASSWORD", "password"),
@@ -69,6 +70,8 @@ class ChartTest(unittest.TestCase):
             self.assertEqual(environment(backend)[name]["valueFrom"]["secretKeyRef"],
                              {"name": "garmin-chat-database", "key": key})
         self.assertFalse(any(item["kind"] == "Secret" for item in self.resources))
+        self.assertNotIn("GARMIN_CHAT_HISTORY_USERNAME", environment(backend))
+        self.assertNotIn("GARMIN_CHAT_HISTORY_PASSWORD", environment(backend))
         self.assertEqual(backend["readinessProbe"]["httpGet"]["path"], "/actuator/health/readiness")
 
     def test_cpu_inference_and_persistent_models_with_a_separate_initialization_job(self):

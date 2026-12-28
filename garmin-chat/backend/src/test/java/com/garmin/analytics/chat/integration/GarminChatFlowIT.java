@@ -2,7 +2,9 @@ package com.garmin.analytics.chat.integration;
 
 import static com.garmin.analytics.chat.support.ChatTestSupport.DATES;
 import static com.garmin.analytics.chat.support.ChatTestSupport.JSON;
+import static com.garmin.analytics.chat.support.ChatTestSupport.PROPERTIES;
 import static com.garmin.analytics.chat.support.ChatTestSupport.YESTERDAY;
+import static com.garmin.analytics.chat.support.ChatTestSupport.answer;
 import static com.garmin.analytics.chat.support.ChatTestSupport.response;
 import static com.garmin.analytics.chat.support.ChatTestSupport.service;
 import static com.garmin.analytics.chat.support.ChatTestSupport.tool;
@@ -24,7 +26,11 @@ import com.garmin.analytics.chat.model.summary.GarminDailySummarySectionRecord;
 import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -52,9 +58,34 @@ class GarminChatFlowIT {
       return response("A mile is about 1.61 kilometres.");
     });
 
-    assertThat(chat.answer("What is a mile?"))
+    assertThat(answer(chat, "What is a mile?"))
         .isEqualTo(new ChatAnswer("A mile is about 1.61 kilometres.", null, null));
     assertThat(modelCalls).hasValue(1);
+    verifyNoInteractions(summary, sleep);
+  }
+
+  @Test
+  void resolvesTheCurrentDateForEachRequestInTheConfiguredTimezone() {
+    var clock = mock(Clock.class);
+    when(clock.withZone(PROPERTIES.timezone())).thenReturn(
+        Clock.fixed(Instant.parse("2026-11-16T22:59:59Z"), PROPERTIES.timezone()),
+        Clock.fixed(Instant.parse("2026-11-16T23:00:01Z"), PROPERTIES.timezone()));
+    var systemMessages = new ArrayList<String>();
+    var chat = service(summary, sleep, prompt -> {
+      systemMessages.add(prompt.getSystemMessage().getText());
+      return response("Hello.");
+    }, clock);
+    var owner = UUID.randomUUID();
+    var conversationId = chat.create(owner).id();
+
+    chat.answer(owner, conversationId, "Hello");
+    chat.answer(owner, conversationId, "Hello again");
+
+    assertThat(systemMessages).hasSize(2);
+    assertThat(systemMessages.get(0))
+        .contains("Today is 2026-11-16 in Europe/Oslo. Each Garmin tool call accepts at most 31");
+    assertThat(systemMessages.get(1))
+        .contains("Today is 2026-11-17 in Europe/Oslo. Each Garmin tool call accepts at most 31");
     verifyNoInteractions(summary, sleep);
   }
 
@@ -73,7 +104,7 @@ class GarminChatFlowIT {
       return response("Для ответа мне нужны данные Garmin.");
     });
 
-    assertThat(chat.answer("Как я спал последнюю неделю?").answer())
+    assertThat(answer(chat, "Как я спал последнюю неделю?").answer())
         .isEqualTo("Для ответа мне нужны данные Garmin.");
     verifyNoInteractions(summary, sleep);
   }
@@ -99,7 +130,7 @@ class GarminChatFlowIT {
       return response(answer);
     });
 
-    assertThat(chat.answer("Steps yesterday?")).isEqualTo(new ChatAnswer(answer, null, null));
+    assertThat(answer(chat, "Steps yesterday?")).isEqualTo(new ChatAnswer(answer, null, null));
     assertThat(modelCalls).hasValue(2);
     verify(summary).findMovementByPeriod(PROFILE, YESTERDAY, YESTERDAY);
     verifyNoMoreInteractions(summary);
@@ -124,7 +155,7 @@ class GarminChatFlowIT {
       return response("Garmin recorded zero steps and eight hours of sleep.");
     });
 
-    assertThat(chat.answer("How much did I walk and sleep yesterday?").answer())
+    assertThat(answer(chat, "How much did I walk and sleep yesterday?").answer())
         .isEqualTo("Garmin recorded zero steps and eight hours of sleep.");
     assertThat(modelCalls).hasValue(2);
     verify(summary).findMovementByPeriod(PROFILE, YESTERDAY, YESTERDAY);
@@ -149,7 +180,7 @@ class GarminChatFlowIT {
       return response("Please choose a valid date range.");
     });
 
-    assertThat(chat.answer("Readings for this period?"))
+    assertThat(answer(chat, "Readings for this period?"))
         .isEqualTo(new ChatAnswer("Please choose a valid date range.", null, null));
     assertThat(modelCalls).hasValue(2);
     verifyNoInteractions(summary, sleep);
@@ -162,9 +193,37 @@ class GarminChatFlowIT {
       return toolCalls(tool("arbitrary_query", "{}"));
     });
 
-    assertThatThrownBy(() -> chat.answer("Readings?")).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> answer(chat, "Readings?")).isInstanceOf(IllegalStateException.class);
     assertThat(modelCalls).hasValue(1);
     verifyNoInteractions(summary, sleep);
+  }
+
+  @Test
+  void reusesOnlyTheSelectedConversationsIntentAndRetrievesFreshReadings() {
+    var chat = service(summary, sleep, prompt -> {
+      int round = modelCalls.incrementAndGet();
+      if (round == 1) {
+        return response("Which week?");
+      }
+      if (round == 2) {
+        assertThat(prompt.getInstructions()).extracting(message -> message.getText())
+            .endsWith("Steps in November?", "Which week?", "The 15th");
+        return toolCalls(tool("get_movement_data", DATES));
+      }
+      if (round == 3) {
+        assertThat(results(prompt)).hasSize(1);
+        return response("No readings.");
+      }
+      assertThat(prompt.getInstructions()).hasSize(2);
+      return response("New conversation.");
+    });
+    var owner = UUID.randomUUID();
+    var id = chat.create(owner).id();
+    chat.answer(owner, id, "Steps in November?");
+    chat.answer(owner, id, "The 15th");
+    chat.answer(owner, chat.create(owner).id(), "Hello");
+    verify(summary).findMovementByPeriod(PROFILE, YESTERDAY, YESTERDAY);
+    assertThat(modelCalls).hasValue(4);
   }
 
   private static List<ToolResponseMessage.ToolResponse> results(Prompt prompt) {

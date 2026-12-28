@@ -121,5 +121,17 @@ deployment clock or model. Align the deployment with the frozen reference
 period and record its configuration independently. A successful HTTP exchange
 alone cannot establish tool selection, SQL behavior or factual accuracy.
 
+Each application trial creates a new anonymous browser session and conversation,
+sends one message, and deletes that conversation. The
+recorded HTTP wall time includes all three operations. A cleanup failure is
+recorded as `CleanupException`. If the runner is interrupted, creation cannot
+be confirmed, or deletion fails (for example while inference is still running),
+synthetic conversations or HTTP sessions can remain. Stop the synthetic backend
+before inspecting or recovering abandoned submissions, following the
+[conversation recovery policy](../garmin-chat/docs/conversations.md#failures-and-retention).
+Never point application evaluations at a database containing real user data.
+The conversation-per-trial protocol is fingerprinted separately from captures
+made through the removed stateless API.
+
 The [historical controlled evaluation](../docs/evaluations/2026-11-19-garmin-chat/README.md)
 remains available as context. Use a fresh Java capture for a format v2 baseline.

@@ -16,8 +16,12 @@ PostgreSQL and use them in its answer.
 Spring AI sends the question to Ollama with seven read-only Garmin tools. Ollama
 can answer ordinary questions directly or request one or more tools. Java
 validates the dates and queries the server-configured profile. Spring AI sends
-the tool results back to Ollama for a final answer. Each request is independent.
-After a clarification, resend the complete question.
+the tool results back to Ollama for a final answer. Choose **New chat** to start a separate
+conversation. Select a saved chat to reopen it and ask a follow-up. Recent
+context enters the prompt; window compaction keeps turns intact. **Load older
+messages** reads the saved transcript.
+Keep the browser session cookie to retain access. See [conversations](docs/conversations.md)
+for ownership, retention and MVP concurrency limitations.
 
 See the [workflow diagram](../docs/architecture.md#garmin-chat-workflow) and
 [analytics reference](docs/analytics-reference.md).
@@ -42,7 +46,7 @@ The existing kind cluster runs three single-replica Deployments in
 | React / Nginx | Serves the production UI and proxies same-origin `/api` requests. |
 | Spring Boot / Spring AI | Validates HTTP requests, runs the chat request and its tool calls and connects to internal Services. |
 | Ollama | Runs the local CPU model and caches downloaded model files on a PVC. |
-| Existing PostgreSQL | Provides sleep and daily-summary JSONB staging through a dedicated read-only login. |
+| Existing PostgreSQL | Serves read-only Garmin staging and stores sessions and history in a separate writable schema. |
 
 The backend uses Java 25, Spring JDBC, Bean Validation and Actuator; the frontend
 uses React, Vite and Nginx. A custom Helm chart manages the chat components.
@@ -55,7 +59,7 @@ and the [configuration reference](docs/configuration.md) before choosing a large
 1. Complete the [project installation](../docs/getting-started.md) and load
    sleep and daily-summary records into PostgreSQL.
 2. Follow [chat setup](docs/setup.md): check prerequisites, create or reuse the
-   read-only login, save its password and profile in private configuration, and
+   application role and schema, save private credentials and profile, and
    create or update the Kubernetes Secret as documented.
 3. Run `make chat-up`. It builds/loads app images, deploys the Helm release,
    waits for model initialization and starts frontend forwarding.
@@ -83,7 +87,6 @@ describe the earlier fixed workflow.
 - Improve routing and grounded answers ([#66](https://github.com/andreysirak/garmin-ai-analytics/issues/66)).
 - Benchmark and improve response time ([#67](https://github.com/andreysirak/garmin-ai-analytics/issues/67)).
 - Establish repeatable evaluation ([#74](https://github.com/andreysirak/garmin-ai-analytics/issues/74)).
-- Add bounded conversation memory ([#61](https://github.com/andreysirak/garmin-ai-analytics/issues/61)).
 
 See the [project board](https://github.com/users/andreysirak/projects/2) for tracked
 work. This chat is not a medical diagnosis or treatment service.
@@ -110,7 +113,7 @@ Detailed sections have moved; earlier links remain available here.
 
 <a id="reader-login-and-secret-manual-setupreview"></a>
 
-- [Reader login and Secret (manual setup/review)](docs/setup.md#reader-login-and-secret-manual-setupreview)
+- [Application login and schema](docs/setup.md#application-login-and-schema)
 
 <a id="deploy-and-open-for-human-review"></a>
 

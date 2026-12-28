@@ -20,7 +20,8 @@ public class GarminSleepRepositoryPostgresImpl implements GarminSleepRepository 
   private final JdbcClient jdbc;
   private final ObjectReader payloadReader;
 
-  public GarminSleepRepositoryPostgresImpl(JdbcClient jdbc, ObjectMapper mapper) {
+  public GarminSleepRepositoryPostgresImpl(
+      JdbcClient jdbc, ObjectMapper mapper) {
     this.jdbc = jdbc;
     this.payloadReader = mapper.readerFor(GarminSleepPayload.class)
         .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)

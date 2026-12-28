@@ -10,6 +10,7 @@ database:
 
 chat:
   timezone: Europe/Oslo
+  memoryTokens: 2048
   responseTokens: 1024
   maxQueryDays: 31
   # Read timeout for each Ollama HTTP call.

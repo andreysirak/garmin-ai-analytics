@@ -46,8 +46,7 @@ fields are currently null.
 | Package | Responsibility |
 | --- | --- |
 | `controller` | HTTP request, response and error handling |
-| `service` | Chat service and Garmin sleep/daily-summary validation |
+| `service` | Conversation ownership and lifecycle, chat service and Garmin sleep/daily-summary validation |
 | `tools` | Spring AI tool definitions for the Garmin services |
 | `repository` | Sleep and daily-summary queries and typed record mapping |
-| `ai.model` | Ollama availability and transport error handling |
-| `config` | Chat client and tool registration |
+| `config` | Datasources, HTTP and AI sessions, context policy, chat client and tools |

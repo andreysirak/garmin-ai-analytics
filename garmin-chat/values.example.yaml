@@ -8,6 +8,7 @@ ollama:
   #   limits: {cpu: "2", memory: 3Gi}
 chat:
   timezone: Europe/Oslo
+  memoryTokens: 2048
   responseTokens: 1024
   maxQueryDays: 31
   # Raise this on slower CPUs; applies per Ollama HTTP call.

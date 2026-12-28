@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
@@ -59,18 +60,31 @@ class EvaluationCliTest {
 
     @Test
     void capturesPublicApplicationHttpAndVerifiesReviewAndRegressions() throws Exception {
-        try (var stub = new Stub(request -> Response.ok(Json.object().put("answer", "A synthetic answer.")))) {
+        try (var stub = applicationStub(request -> Response.ok(Json.object().put("answer", "A synthetic answer.")))) {
             var base = run("base");
             var next = run("next");
             assertEquals(2, application(stub, base));
             assertEquals(2, application(stub, next));
-            assertEquals(12, stub.requests.size());
+            assertEquals(36, stub.requests.size());
             var holdout = EvaluationSuite.load().select("holdout", "routing");
-            for (int i = 0; i < stub.requests.size(); i++) {
-                var request = stub.requests.get(i);
-                assertEquals("/api/chat", request.path());
-                assertEquals("POST", request.method());
-                assertEquals(Json.object().put("message", holdout.get(i % 6 / 2).get("question").asText()), request.body());
+            var ids = new java.util.HashSet<String>();
+            for (int i = 0; i < 12; i++) {
+                var create = stub.requests.get(i * 3);
+                var send = stub.requests.get(i * 3 + 1);
+                var delete = stub.requests.get(i * 3 + 2);
+                assertEquals("/api/conversations", create.path());
+                assertEquals("POST", create.method());
+                assertNull(create.cookie());
+                assertEquals("POST", send.method());
+                assertTrue(send.path().matches("/api/conversations/[0-9a-f-]{36}/messages"));
+                String id = send.path().split("/")[3];
+                assertTrue(ids.add(id));
+                assertEquals("GARMIN_CHAT_SESSION=" + id, send.cookie());
+                assertEquals(Json.object().put("message", holdout.get(i % 6 / 2).get("question").asText()),
+                        send.body());
+                assertEquals("/api/conversations/" + id, delete.path());
+                assertEquals("DELETE", delete.method());
+                assertEquals(send.cookie(), delete.cookie());
             }
 
             var captured = Capture.read(base);
@@ -98,7 +112,7 @@ class EvaluationCliTest {
                     "--output", next.resolve("reviewed.jsonl").toString()));
             assertEquals(original, PrivateFiles.fileHash(raw));
             assertThrows(IllegalArgumentException.class, () -> application(stub, base));
-            assertEquals(12, stub.requests.size());
+            assertEquals(36, stub.requests.size());
             assertThrows(IllegalArgumentException.class, () -> cli("review", base.toString(), baselineReview.toString(),
                     "--output", base.resolve("reviewed.jsonl").toString()));
 
@@ -139,7 +153,7 @@ class EvaluationCliTest {
         var secondRequest = new CountDownLatch(1);
         var releaseResponse = new CountDownLatch(1);
         var requests = new AtomicInteger();
-        try (var stub = new Stub(request -> {
+        try (var stub = applicationStub(request -> {
             if (requests.incrementAndGet() == 2) {
                 secondRequest.countDown();
                 awaitRelease(releaseResponse);
@@ -171,7 +185,7 @@ class EvaluationCliTest {
 
     @Test
     void preservesApplicationManifestFieldsAndLedgerOrder() throws Exception {
-        try (var stub = new Stub(request -> Response.ok(Json.object().put("answer", "Synthetic answer.")))) {
+        try (var stub = applicationStub(request -> Response.ok(Json.object().put("answer", "Synthetic answer.")))) {
             var destination = run("format");
             assertEquals(2, cli("run", "--mode", "application", "--synthetic-database", "--deployment-id", "format-test",
                     "--application-url", stub.origin(), "--split", "holdout", "--stage", "explanation",
@@ -180,6 +194,7 @@ class EvaluationCliTest {
             var manifest = capture.manifest();
             assertEquals(2, manifest.get("format_version").asInt());
             assertEquals("application", manifest.at("/plan/stage").asText());
+            assertEquals("conversation-per-trial-v1", manifest.at("/plan/application_protocol").asText());
             assertEquals("5.125", manifest.get("timeout_seconds").asText());
             assertEquals(Json.hash(manifest.get("plan")), manifest.get("protocol_sha256").asText());
             assertTrue(manifest.at("/plan/grader_sha256").asText().matches("[0-9a-f]{64}"));
@@ -192,6 +207,39 @@ class EvaluationCliTest {
             assertEquals(List.of("HOLDOUT-001/1", "HOLDOUT-001/2", "HOLDOUT-002/1", "HOLDOUT-002/2",
                             "HOLDOUT-003/1", "HOLDOUT-003/2"),
                     capture.rows().stream().map(row -> row.get("case_id").asText() + "/" + row.get("trial").asInt()).toList());
+        }
+    }
+
+    @Test
+    void deletesEvaluationConversationsAfterMessageFailures() throws Exception {
+        try (var stub = applicationStub(request -> new Response(503, "{}"))) {
+            var destination = run("message-failure");
+            assertEquals(2, application(stub, destination));
+            assertEquals(6, stub.requests.stream().filter(request -> request.method().equals("DELETE")).count());
+            assertTrue(Capture.read(destination).rows().stream()
+                    .allMatch(row -> row.path("error_type").asText().equals("HttpStatusException")));
+        }
+    }
+
+    @Test
+    void reportsConversationCleanupFailures() throws Exception {
+        try (var stub = applicationStub(request -> Response.ok(Json.object().put("answer", "Synthetic")), true)) {
+            var destination = run("cleanup-failure");
+            assertEquals(2, application(stub, destination));
+            assertTrue(Capture.read(destination).rows().stream()
+                    .allMatch(row -> row.path("error_type").asText().equals("CleanupException")));
+        }
+    }
+
+    @Test
+    void rejectsConversationCreationWithoutAnOwnerCookie() throws Exception {
+        try (var stub = new Stub(request -> new Response(201,
+                Json.encode(Json.object().put("id", UUID.randomUUID().toString()))))) {
+            var destination = run("missing-cookie");
+            assertEquals(2, application(stub, destination));
+            assertTrue(stub.requests.stream().allMatch(request -> request.path().equals("/api/conversations")));
+            assertTrue(Capture.read(destination).rows().stream()
+                    .allMatch(row -> row.path("error_type").asText().equals("InvalidResponseException")));
         }
     }
 
@@ -222,7 +270,7 @@ class EvaluationCliTest {
     @CsvSource({"application,write", "application,close", "model,write", "model,close"})
     void ledgerFailurePreventsCompletion(String mode, String failingOperation) throws Exception {
         var stub = mode.equals("application")
-                ? new Stub(request -> Response.ok(Json.object().put("answer", "Synthetic answer.")))
+                ? applicationStub(request -> Response.ok(Json.object().put("answer", "Synthetic answer.")))
                 : ollama(request -> Response.ok(completion("{\"route\":\"UNSUPPORTED\",\"reason\":\"OTHER\"}")), false);
         try (stub) {
             var destination = run("failed-ledger");
@@ -354,12 +402,14 @@ class EvaluationCliTest {
             case "/redirect" -> new Response(302, "", "/target");
             case "/large" -> new Response(200, "a".repeat(8 * 1024 * 1024 + 1));
             case "/slow" -> new Response(200, "{}", null, true);
+            case "/empty" -> new Response(204, "");
             default -> Response.ok(Json.object());
         });
              var http = new LoopbackHttp(stub.origin(), Duration.ofSeconds(5))) {
             var redirect = assertThrows(LoopbackHttp.HttpStatusException.class, () -> http.exchange("/redirect", null));
             assertEquals(302, redirect.statusCode());
             assertThrows(LoopbackHttp.InvalidResponseException.class, () -> http.exchange("/large", null));
+            assertThrows(LoopbackHttp.InvalidResponseException.class, () -> http.exchange("/empty", null));
             try (var brief = new LoopbackHttp(stub.origin(), Duration.ofMillis(250))) {
                 assertThrows(HttpTimeoutException.class, () -> brief.exchange("/slow", null));
             }
@@ -377,9 +427,28 @@ class EvaluationCliTest {
                         .put("digest", tags.getAndIncrement() > 0 && replaceModel ? "sha256:replaced" : "sha256:installed");
                 yield Response.ok(response);
             }
+
             case "/api/show" -> Response.ok(Json.object().put("family", "synthetic"));
             case "/api/chat" -> chat.apply(request);
             default -> new Response(404, "{}");
+        });
+    }
+
+    private Stub applicationStub(Function<Request, Response> chat) throws IOException {
+        return applicationStub(chat, false);
+    }
+
+    private Stub applicationStub(Function<Request, Response> chat, boolean failDeletion) throws IOException {
+        return new Stub(request -> {
+            if (request.path().equals("/api/conversations")) {
+                String id = UUID.randomUUID().toString();
+                return new Response(201, Json.encode(Json.object().put("id", id)), null, false,
+                        "GARMIN_CHAT_SESSION=" + id + "; Path=/api/conversations; HttpOnly");
+            }
+            if (request.method().equals("DELETE")) {
+                return new Response(failDeletion ? 409 : 204, "");
+            }
+            return chat.apply(request);
         });
     }
 
@@ -426,11 +495,14 @@ class EvaluationCliTest {
         return workspace.resolve("data/evaluations").resolve(name);
     }
 
-    private record Request(String path, String method, JsonNode body) {}
+    private record Request(String path, String method, JsonNode body, String cookie) {}
 
-    private record Response(int status, String body, String redirect, boolean stallBody) {
+    private record Response(int status, String body, String redirect, boolean stallBody, String setCookie) {
         Response(int status, String body) { this(status, body, null); }
         Response(int status, String body, String redirect) { this(status, body, redirect, false); }
+        Response(int status, String body, String redirect, boolean stallBody) {
+            this(status, body, redirect, stallBody, null);
+        }
         static Response ok(JsonNode value) { return new Response(200, Json.encode(value)); }
     }
 
@@ -454,14 +526,18 @@ class EvaluationCliTest {
             try (exchange) {
                 var body = exchange.getRequestBody().readAllBytes();
                 var request = new Request(exchange.getRequestURI().getPath(), exchange.getRequestMethod(),
-                        body.length == 0 ? null : Json.MAPPER.readTree(body));
+                        body.length == 0 ? null : Json.MAPPER.readTree(body),
+                        exchange.getRequestHeaders().getFirst("Cookie"));
                 requests.add(request);
                 var response = respond.apply(request);
                 if (response.redirect() != null) {
                     exchange.getResponseHeaders().set("Location", response.redirect());
                 }
+                if (response.setCookie() != null) {
+                    exchange.getResponseHeaders().set("Set-Cookie", response.setCookie());
+                }
                 var bytes = response.body().getBytes(UTF_8);
-                exchange.sendResponseHeaders(response.status(), bytes.length);
+                exchange.sendResponseHeaders(response.status(), response.status() == 204 ? -1 : bytes.length);
                 if (response.stallBody()) {
                     try {
                         Thread.sleep(750);

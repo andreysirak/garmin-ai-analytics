@@ -7,11 +7,11 @@ spring:
     name: garmin-chat
   datasource:
     url: ${GARMIN_CHAT_DB_URL:jdbc:postgresql://127.0.0.1:5432/garmin_analytics}
-    username: ${GARMIN_CHAT_DB_USERNAME:garmin_chat_reader}
+    username: ${GARMIN_CHAT_DB_USERNAME:garmin_chat_app}
     password: ${GARMIN_CHAT_DB_PASSWORD}
     hikari:
-      read-only: true
-      maximum-pool-size: 2
+      schema: chat
+      maximum-pool-size: 4
       connection-timeout: 5000
   jdbc:
     template:
@@ -44,6 +44,8 @@ spring:
       read-timeout: ${OLLAMA_REQUEST_TIMEOUT:300s}
 
 garmin:
+  history:
+    memory-tokens: ${GARMIN_CHAT_MEMORY_TOKENS:2048}
   chat:
     profile-id: ${GARMIN_CHAT_PROFILE_ID}
     timezone: ${GARMIN_CHAT_TIMEZONE:Europe/Oslo}
@@ -57,7 +59,7 @@ management:
         include: health
   endpoint:
     health:
-      show-details: always
+      show-details: never
       probes:
         enabled: true
       group:
@@ -72,3 +74,5 @@ logging:
     org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration: "OFF"
     org.springframework.ai.tool.method.MethodToolCallback: "OFF"
     org.springframework.ai.model.tool.DefaultToolCallingManager: "OFF"
+    org.springframework.ai.session.advisor.SessionTurnAdvisor: "OFF"
+    org.springframework.ai.session.support.SessionEventCodec: "OFF"

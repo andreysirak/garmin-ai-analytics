@@ -46,8 +46,8 @@ guidance from a bounded local check, not a verified minimum or stress-test resul
    `make stack-up` deploys PostgreSQL and Airflow.
 2. [Run the ingestion pipeline](docs/ingestion-guide.md#4-run-the-pipeline)
    through the Airflow UI.
-3. Follow the [chat setup](garmin-chat/docs/setup.md) for its read-only database
-   credentials and deployment settings, then run `make chat-up` to deploy and
+3. Follow the [chat setup](garmin-chat/docs/setup.md) for the read-only Garmin login, writable chat
+   schema and Secret settings, then run `make chat-up` to deploy and
    forward the frontend. Keep the forwarding terminal open.
 
 Existing installations must follow the
@@ -59,7 +59,7 @@ changing database storage. Keep credentials and personal Garmin data out of Git.
 | Layer | Technologies |
 | --- | --- |
 | Ingestion and orchestration | Java 25, Maven, JDK HTTP Client, Jackson; Airflow 3, Python DAGs, LocalExecutor, KubernetesPodOperator |
-| Chat backend | Spring Boot 3.5, Spring AI 1.1, Spring JDBC, Bean Validation, Actuator |
+| Chat backend | Spring Boot 4.2, Spring AI 2.1, Spring Session JDBC, Bean Validation, Actuator |
 | Chat frontend | React 19, JavaScript, Vite, Nginx |
 | Local inference | Ollama, quantized Qwen 2.5 1.5B Instruct |
 | Storage and analytics | PostgreSQL, JSONB staging, read-only parameterized SQL; original JSON archives and success markers |
