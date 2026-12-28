@@ -17,9 +17,22 @@ with dates in that dataset.
 | How many steps did I take on 2000-01-01? | If the date has no readings, the answer reports missing data and the date caption is absent. |
 | How much did I sleep on 2026-02-30? | The answer asks for valid dates. |
 
-The browser sends `{"message":"..."}` to `POST /api/chat`. Successful
-responses contain `answer`, `startDate`, and `endDate`. The date fields
-are currently null.
+### Conversation smoke test
+
+1. Choose **New chat**. Ask “How many steps did I take from November 1 to
+   November 14, 2026?” Check the answer against the synthetic records.
+2. Create another chat. Confirm it starts empty, ask an unrelated question,
+   then reopen the first chat. Verify the transcript contains only its own turns.
+3. Refresh the page. Verify the same selection and history. Restart only the
+   backend with the same database and profile, retaining the browser cookie.
+   Reload the page and ask “What about the first week?” Verify that fresh
+   tool readings for November 1–7 support the answer.
+4. After more than 20 completed turns, load older messages. Check that the
+   first question is still visible and that tool exchanges remain hidden.
+5. Open a private browser window. Verify an empty list and no access using
+   the original conversation ID. In the first window delete the chat and refresh.
+   Check the other chat still opens. Clear its session cookie and verify the
+   expired selection warning. See the [API contract](conversations.md).
 
 ## Offline verification
 
@@ -49,6 +62,34 @@ The evaluation workflow also runs `make chat-eval-test`,
 `make chat-eval-component-test`, and `make chat-eval-list`. See the
 [standalone evaluation guide](../../ai-evaluation-framework/README.md) for
 synthetic application captures and historical model fixtures.
+
+## Isolated PostgreSQL verification
+
+With Java 25 and Docker available, run the separate Testcontainers suite.
+
+```sh
+mvn -B -ntp -f garmin-chat/backend/pom.xml -Pchat-postgres verify
+```
+
+The suite creates a disposable PostgreSQL 17 container, applies the schema,
+starts the real HTTP server with a synthetic model, then restarts the server
+against the same container. It exercises scoped cookies, permissions, isolation,
+compaction with tools, cursor paging, oversized results, duplicate and concurrent
+sends, failure cleanup, interruption recovery and deletion. It never needs a
+local analytics database, Kubernetes credentials or an installed model.
+Testcontainers may pull images on the first run.
+
+### Local verification for #61
+
+The Java 25 offline suite passed with a mocked model. The six PostgreSQL
+tests passed on PostgreSQL 17.11 with an embedded HTTP server, including
+backend restart, owner isolation, failure recovery and concurrent requests.
+React component tests, the production frontend build and offline Helm checks
+also passed. The Colima run used explicit Testcontainers shutdown with Ryuk
+disabled after its startup timeout. No test containers remained.
+Live Ollama and browser smoke checks against a deployment were not run.
+These results verify context assembly and storage only. Follow-up answer
+quality still needs the manual checks above.
 
 ## Live Ollama tool calling
 

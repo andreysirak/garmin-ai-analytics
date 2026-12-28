@@ -132,7 +132,7 @@ help:
 	@echo "  make chat-eval-application  - Capture isolated synthetic chat path (requires explicit acknowledgement)"
 	@echo "  make chat-validate          - Offline chat chart lint, render checks and setup-script unit tests"
 	@echo "  make chat-up                - Build/deploy the full chat stack and forward the UI"
-	@echo "                                Requires the reader database Secret; CHAT_VALUES is optional"
+	@echo "                                Requires reader and writer keys in the chat database Secret"
 	@echo "  make chat-ui                - Reconnect to the deployed UI on port 5173 or a free port if busy"
 	@echo "                                Set CHAT_PORT to request a specific local port"
 

@@ -64,11 +64,13 @@ class GarminChatControllerIT {
   @ValueSource(strings = {"{}", "{\"message\":null}", "{\"message\":\"\"}",
       "{\"message\":\"  \\n\\t\"}", "{", "null"})
   void rejectsMissingBlankAndMalformedRequestsBeforeCallingTheService(String body) throws Exception {
-    var mvc = mvc(question -> { throw new AssertionError("Invalid request reached the service"); });
+    var service = mock(GarminChatService.class);
+    var mvc = mvc(service);
 
     mvc.perform(post("/api/chat").contentType(MediaType.APPLICATION_JSON).content(body))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.detail").value("Provide a nonblank message in a JSON object."));
+        .andExpect(jsonPath("$.detail").exists());
+    org.mockito.Mockito.verifyNoInteractions(service);
   }
 
   @Test
@@ -84,7 +86,7 @@ class GarminChatControllerIT {
   }
 
   @Test
-  void returns503WithModelStackTrace() throws Exception {
+  void returns503WithoutModelDetails() throws Exception {
     var mvc = mvc(service(prompt -> {
       throw new ResourceAccessException("private model details");
     }));
@@ -94,12 +96,11 @@ class GarminChatControllerIT {
         .andExpect(status().isServiceUnavailable())
         .andExpect(header().string("Retry-After", "10"))
         .andExpect(jsonPath("$.detail").value(
-            org.hamcrest.Matchers.containsString(
-                "ResourceAccessException: private model details")));
+            org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("private"))));
   }
 
   @Test
-  void returns500WithApplicationStackTrace() throws Exception {
+  void returns500WithoutApplicationDetails() throws Exception {
     var mvc = mvc(service(prompt -> {
       throw new IllegalStateException("private application details");
     }));
@@ -108,12 +109,12 @@ class GarminChatControllerIT {
             .content("{\"message\":\"Steps?\"}"))
         .andExpect(status().isInternalServerError())
         .andExpect(header().doesNotExist("Retry-After"))
-        .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
-            "IllegalStateException: private application details")));
+        .andExpect(jsonPath("$.detail").value(
+            org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("private"))));
   }
 
   @Test
-  void includesModelTimeoutCauseInStackTrace() throws Exception {
+  void hidesModelTimeoutCause() throws Exception {
     var mvc = mvc(service(prompt -> {
       throw new ResourceAccessException("private model URL and request details",
           new java.net.http.HttpTimeoutException("private transport details"));
@@ -124,14 +125,11 @@ class GarminChatControllerIT {
         .andExpect(status().isServiceUnavailable())
         .andExpect(header().string("Retry-After", "10"))
         .andExpect(jsonPath("$.detail").value(
-            org.hamcrest.Matchers.allOf(
-                org.hamcrest.Matchers.containsString("ResourceAccessException"),
-                org.hamcrest.Matchers.containsString(
-                    "Caused by: java.net.http.HttpTimeoutException: private transport details"))));
+            org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("private"))));
   }
 
   @Test
-  void returns503WithDatabaseStackTrace() throws Exception {
+  void returns503WithoutDatabaseDetails() throws Exception {
     var summary = mock(GarminDailySummaryRepository.class);
     when(summary.findMovementByPeriod(123L, YESTERDAY, YESTERDAY))
         .thenThrow(new DataAccessResourceFailureException("private connection details"));
@@ -146,8 +144,7 @@ class GarminChatControllerIT {
             .content("{\"message\":\"Steps?\"}"))
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.detail").value(
-            org.hamcrest.Matchers.containsString(
-                "DataAccessResourceFailureException: private connection details")));
+            org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("private"))));
   }
 
   private MockMvc mvc(GarminChatService service) {

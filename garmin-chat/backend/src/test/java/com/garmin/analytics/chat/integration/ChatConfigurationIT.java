@@ -47,7 +47,8 @@ class ChatConfigurationIT {
   private final ApplicationContextRunner runner = new ApplicationContextRunner()
       .withInitializer(new ConfigDataApplicationContextInitializer())
       .withUserConfiguration(GarminChatApplication.class)
-      .withPropertyValues("GARMIN_CHAT_DB_PASSWORD=synthetic-only", "GARMIN_CHAT_PROFILE_ID=123");
+      .withPropertyValues("GARMIN_CHAT_HISTORY_PASSWORD=synthetic-only",
+          "GARMIN_CHAT_DB_PASSWORD=synthetic-only", "GARMIN_CHAT_PROFILE_ID=123");
 
   @Test
   void wiresTheActualApplicationAndConfigurationWithoutDatabaseOrOllamaConnections() {
@@ -142,7 +143,7 @@ class ChatConfigurationIT {
   @ValueSource(strings = {
       "GARMIN_CHAT_PROFILE_ID=0", "GARMIN_CHAT_TIMEZONE=Not/A_Timezone",
       "GARMIN_CHAT_RESPONSE_TOKENS=0",
-      "GARMIN_CHAT_MAX_QUERY_DAYS=0", "GARMIN_CHAT_MAX_QUERY_DAYS=-1"
+      "GARMIN_CHAT_MEMORY_TOKENS=0", "GARMIN_CHAT_MAX_QUERY_DAYS=0", "GARMIN_CHAT_MAX_QUERY_DAYS=-1"
   })
   void rejectsInvalidChatConfigurationAtStartup(String override) {
     runner.withPropertyValues(override).run(context -> assertThat(context).hasFailed());

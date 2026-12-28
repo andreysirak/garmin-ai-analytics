@@ -2,16 +2,19 @@ package com.garmin.analytics.chat.support;
 
 import static org.mockito.Mockito.mock;
 
+import com.garmin.analytics.chat.config.ConversationMemory;
 import com.garmin.analytics.chat.config.GarminChatProperties;
 import com.garmin.analytics.chat.config.OllamaChatConfiguration;
 import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
+import com.garmin.analytics.chat.service.ConversationService;
 import com.garmin.analytics.chat.service.GarminChatService;
 import com.garmin.analytics.chat.service.impl.GarminChatServiceImpl;
 import com.garmin.analytics.chat.service.sleep.impl.GarminSleepServiceImpl;
 import com.garmin.analytics.chat.service.summary.impl.GarminDailySummaryServiceImpl;
 import com.garmin.analytics.chat.tools.sleep.GarminSleepTools;
 import com.garmin.analytics.chat.tools.summary.GarminDailySummaryTools;
+import io.micrometer.observation.ObservationRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -26,6 +29,8 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingManager;
+import org.springframework.ai.session.DefaultSessionService;
+import org.springframework.ai.session.InMemorySessionRepository;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.core.io.ClassPathResource;
 import tools.jackson.databind.json.JsonMapper;
@@ -69,17 +74,19 @@ public final class ChatTestSupport {
         return model.call(prompt);
       }
     };
-    var advisor = ToolCallingAdvisor.builder()
-        .toolCallingManager(ToolCallingManager.builder()
-            .toolExecutionExceptionProcessor(configuration.garminToolExecutionExceptionProcessor())
-            .build())
+    var manager = ToolCallingManager.builder()
+        .toolExecutionExceptionProcessor(configuration.garminToolExecutionExceptionProcessor())
         .build();
     var chatClient = configuration.garminChatClient(
-        ChatClient.builder(ollamaStub).defaultAdvisors(advisor),
+        ChatClient.builder(ollamaStub, ObservationRegistry.NOOP, null, null,
+            ToolCallingAdvisor.builder().toolCallingManager(manager)),
         new GarminSleepTools(new GarminSleepServiceImpl(sleep, PROPERTIES, CLOCK)),
         new GarminDailySummaryTools(new GarminDailySummaryServiceImpl(summary, PROPERTIES, CLOCK)),
-        new ClassPathResource("prompts/garmin-tool-chat-system.txt"));
-    return new GarminChatServiceImpl(chatClient, PROPERTIES, CLOCK);
+        new ClassPathResource("prompts/garmin-tool-chat-system.txt"), 8192, PROPERTIES);
+    var sessions = DefaultSessionService.builder()
+        .sessionRepository(InMemorySessionRepository.builder().build()).build();
+    return new GarminChatServiceImpl(chatClient, PROPERTIES, CLOCK,
+        mock(ConversationService.class), new ConversationMemory(sessions, 2048));
   }
 
   public static AssistantMessage.ToolCall tool(String name, String arguments) {

@@ -25,6 +25,7 @@ import com.garmin.analytics.chat.repository.sleep.GarminSleepRepository;
 import com.garmin.analytics.chat.repository.summary.GarminDailySummaryRepository;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -165,6 +166,34 @@ class GarminChatFlowIT {
     assertThatThrownBy(() -> chat.answer("Readings?")).isInstanceOf(IllegalStateException.class);
     assertThat(modelCalls).hasValue(1);
     verifyNoInteractions(summary, sleep);
+  }
+
+  @Test
+  void reusesOnlyTheSelectedConversationsIntentAndRetrievesFreshReadings() {
+    var chat = service(summary, sleep, prompt -> {
+      int round = modelCalls.incrementAndGet();
+      if (round == 1) {
+        return response("Which week?");
+      }
+      if (round == 2) {
+        assertThat(prompt.getInstructions()).extracting(message -> message.getText())
+            .endsWith("Steps in November?", "Which week?", "The 15th");
+        return toolCalls(tool("get_movement_data", DATES));
+      }
+      if (round == 3) {
+        assertThat(results(prompt)).hasSize(1);
+        return response("No readings.");
+      }
+      assertThat(prompt.getInstructions()).hasSize(2);
+      return response("New conversation.");
+    });
+    var owner = UUID.randomUUID();
+    var id = UUID.randomUUID();
+    chat.answer(owner, id, UUID.randomUUID(), "Steps in November?");
+    chat.answer(owner, id, UUID.randomUUID(), "The 15th");
+    chat.answer(owner, UUID.randomUUID(), UUID.randomUUID(), "Hello");
+    verify(summary).findMovementByPeriod(PROFILE, YESTERDAY, YESTERDAY);
+    assertThat(modelCalls).hasValue(4);
   }
 
   private static List<ToolResponseMessage.ToolResponse> results(Prompt prompt) {

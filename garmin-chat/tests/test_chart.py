@@ -62,9 +62,12 @@ class ChartTest(unittest.TestCase):
         self.assertEqual(config["GARMIN_CHAT_RESPONSE_TOKENS"], "1024")
         self.assertEqual(config["GARMIN_CHAT_MAX_QUERY_DAYS"], "31")
         self.assertEqual(config["OLLAMA_BASE_URL"], "http://garmin-chat-ollama:11434")
+        self.assertEqual(config["GARMIN_CHAT_MEMORY_TOKENS"], "2048")
         backend = self.container("backend")
         for name, key in [("GARMIN_CHAT_DB_USERNAME", "username"),
                           ("GARMIN_CHAT_DB_PASSWORD", "password"),
+                          ("GARMIN_CHAT_HISTORY_USERNAME", "writer-username"),
+                          ("GARMIN_CHAT_HISTORY_PASSWORD", "writer-password"),
                           ("GARMIN_CHAT_PROFILE_ID", "profile-id")]:
             self.assertEqual(environment(backend)[name]["valueFrom"]["secretKeyRef"],
                              {"name": "garmin-chat-database", "key": key})

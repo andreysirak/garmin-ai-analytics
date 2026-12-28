@@ -10,16 +10,33 @@ Airflow schedules independent Java 25 ingestion jobs in Kubernetes Pods. Authent
 
 ```mermaid
 flowchart TD
-    C[GarminChatController] --> S[GarminChatService / GarminChatServiceImpl]
+    UI[React] --> C[ConversationController]
+    C --> H[ConversationService]
+    C --> S[GarminChatServiceImpl]
+    S -->|Reserve and finish| H
+    H --> D[ConversationRepository]
+    D --> W[(PostgreSQL chat schema)]
+    C --> B[Spring Session JDBC]
+    B --> W
     S --> A[Spring AI ChatClient]
+    A --> M1[Session turn and memory advisors]
+    H --> SS[DefaultSessionService]
+    M1 --> SS
+    SS --> J[JdbcSessionRepository]
+    J --> W
     A --> M[Ollama model turn]
     M -->|Final answer| S
     M -->|Tool calls| T[Sleep and daily-summary tools]
     T --> V[Garmin service interfaces and implementations]
     V --> R[Garmin repository interfaces and implementations]
-    R --> P[(PostgreSQL)]
+    R --> P[(Read-only PostgreSQL staging)]
     R -->|Recorded readings via tool results| A
 ```
+
+Spring Session resolves the anonymous owner from the HTTP session. The server
+assigns a separate AI session per chat. The [conversation lifecycle](../garmin-chat/docs/conversations.md)
+explains reservation, history projection, context bounds and crash recovery.
+The existing evaluation endpoint runs a single isolated question.
 
 Spring AI executes requested tools and sends their results back to the model.
 Spring AI provides model and tool observations through Micrometer. Garmin

@@ -8,6 +8,7 @@
 | --- | --- |
 | `chat.timezone` | `Europe/Oslo`; IANA timezone for relative dates |
 | `chat.responseTokens` | 1024; answer token limit and reserved context space |
+| `chat.memoryTokens` | 2048 estimated tokens for completed turns, set via `GARMIN_CHAT_MEMORY_TOKENS` |
 | `chat.maxQueryDays` | 31 inclusive calendar days; rejects larger ranges before PostgreSQL |
 | `chat.modelTimeoutSeconds` | 300 seconds per Ollama HTTP call |
 | `frontend.proxyReadTimeoutSeconds` | 1800 seconds, Nginx upstream read inactivity timeout |
@@ -15,6 +16,8 @@
 | `ollama.model` | `qwen2.5:1.5b-instruct-q4_K_M` |
 | `ollama.resources` | CPU request 250m / limit 2; memory request 1536Mi / limit 3Gi |
 | `database.existingSecret` | `garmin-chat-database` |
+| `database.writerUsernameKey` | `writer-username` |
+| `database.writerPasswordKey` | `writer-password` |
 | `database.profileIdKey` | `profile-id` |
 
 The model is a small [quantized Qwen model](https://ollama.com/library/qwen2.5:1.5b-instruct-q4_K_M)
@@ -45,6 +48,26 @@ resources, timezone and response reserve. It contains no fixed dates or personal
 profile ID. Existing overrides are preserved. Offline checks do not deploy workloads.
 
 
+## Storage and context
+
+The Boot datasource uses `GARMIN_CHAT_DB_URL`, `GARMIN_CHAT_DB_USERNAME`
+and `GARMIN_CHAT_DB_PASSWORD` for the read-only Garmin reader. The writer
+uses `GARMIN_CHAT_HISTORY_USERNAME` (default `garmin_chat_writer`) and
+`GARMIN_CHAT_HISTORY_PASSWORD`. Its pool selects schema `chat` and allows four
+connections. Direct runs can override `GARMIN_CHAT_HISTORY_URL`, which defaults
+to the reader URL. Use a URL without embedded credentials. Neither pool runs DDL.
+
+Choose a positive history window well below context length. Spring AI applies
+a token window at turn boundaries, preserving at least the latest turn.
+The synchronous guard checks each assembled prompt using Spring AI's CL100K
+estimator, including system instructions, messages, tool calls and results.
+It deducts tool names, descriptions and schemas, 32 tokens per tool, 16 per
+message, the response allowance and 1/8 of context for template and tokenizer
+differences. Estimates can differ from Qwen's tokenizer. A large latest turn
+can exceed the target. HTTP 422 asks for a smaller request or a fresh chat
+if the assembled input exceeds the estimate. No tool result is truncated.
+See [conversations](conversations.md) for the persistence and failure policies.
+
 ## Model readiness
 
 Chat calls Ollama directly without an extra `/api/show` capability check.
@@ -63,5 +86,5 @@ for Kubernetes deployments and [application.yaml](../backend/src/main/resources/
 for direct backend runs. Update this page alongside changes to those defaults.
 Do not copy the settings table into setup, testing or overview pages.
 
-The profile and database password are supplied through the existing Secret, not
+The profile and both database passwords are supplied through the existing Secret, not
 Helm values. See [reader credentials](setup.md#reader-login-and-secret-manual-setupreview).

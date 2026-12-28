@@ -6,10 +6,13 @@ database:
   existingSecret: garmin-chat-database
   usernameKey: username
   passwordKey: password
+  writerUsernameKey: writer-username
+  writerPasswordKey: writer-password
   profileIdKey: profile-id
 
 chat:
   timezone: Europe/Oslo
+  memoryTokens: 2048
   responseTokens: 1024
   maxQueryDays: 31
   # Read timeout for each Ollama HTTP call.

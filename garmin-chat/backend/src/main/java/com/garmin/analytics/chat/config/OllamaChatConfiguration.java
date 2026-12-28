@@ -4,6 +4,7 @@ import com.garmin.analytics.chat.analytics.exception.InvalidAnalyticsRequest;
 import com.garmin.analytics.chat.tools.sleep.GarminSleepTools;
 import com.garmin.analytics.chat.tools.summary.GarminDailySummaryTools;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.execution.ToolExecutionExceptionProcessor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -20,9 +21,13 @@ public class OllamaChatConfiguration {
   public ChatClient garminChatClient(ChatClient.Builder chatClientBuilder,
       GarminSleepTools sleepTools,
       GarminDailySummaryTools dailySummaryTools,
-      @Value("classpath:prompts/garmin-tool-chat-system.txt") Resource systemPrompt) {
+      @Value("classpath:prompts/garmin-tool-chat-system.txt") Resource systemPrompt,
+      @Value("${spring.ai.ollama.chat.num-ctx}") int contextLength,
+      GarminChatProperties properties) {
+    var tools = ToolCallbacks.from(sleepTools, dailySummaryTools);
     return chatClientBuilder.defaultSystem(systemPrompt)
-        .defaultTools(sleepTools, dailySummaryTools)
+        .defaultTools((Object[]) tools)
+        .defaultAdvisors(new PromptBudget(contextLength, properties.responseTokens(), tools))
         .build();
   }
 

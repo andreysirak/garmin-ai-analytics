@@ -36,6 +36,7 @@ class OllamaToolCallingSmokeIT {
         .withInitializer(new ConfigDataApplicationContextInitializer())
         .withUserConfiguration(GarminChatApplication.class)
         .withPropertyValues("spring.datasource.url=jdbc:postgresql://127.0.0.1:1/unused",
+            "GARMIN_CHAT_HISTORY_PASSWORD=synthetic-only",
             "GARMIN_CHAT_DB_PASSWORD=synthetic-only", "GARMIN_CHAT_PROFILE_ID=123")
         .withBean("syntheticClock", Clock.class, () -> CLOCK, bean -> bean.setPrimary(true))
         .withBean("syntheticDailySummaryRepository", GarminDailySummaryRepository.class,

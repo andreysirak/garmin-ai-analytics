@@ -1,61 +1,104 @@
-import React, { useState } from 'react';
-import { sendMessage } from './api';
+import React, { useEffect, useRef, useState } from 'react';
+import { createChat, deleteChat, listChats } from './api';
+import Transcript from './Transcript';
+
+const selectionKey = 'garmin.selectedChat';
 
 export default function ChatScreen() {
-  const [message, setMessage] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [answer, setAnswer] = useState(null);
+  const [chats, setChats] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const revision = useRef(0);
 
-  async function handleSubmit(event) {
-    event.preventDefault();
-    if (loading || !message.trim()) return;
-
-    setLoading(true);
-    setAnswer(null);
+  function select(id) {
+    if (id) sessionStorage.setItem(selectionKey, id);
+    else sessionStorage.removeItem(selectionKey);
+    setSelected(id);
     setError('');
+  }
+
+  function unavailable(message) {
+    revision.current++;
+    setChats([]);
+    select(null);
+    setError(message);
+  }
+
+  async function refresh() {
+    const current = ++revision.current;
     try {
-      setAnswer(await sendMessage(message));
+      const list = await listChats();
+      if (current !== revision.current) return;
+      setChats(list);
+      const saved = sessionStorage.getItem(selectionKey);
+      if (saved && !list.some(chat => chat.id === saved)) {
+        select(null);
+        setError('Saved chat unavailable. The browser session may have expired.');
+      } else {
+        select(saved);
+      }
     } catch (failure) {
-      setError(failure.message || 'Could not reach the chat service. Please try again.');
+      if (current !== revision.current) return;
+      if (failure.status === 401) unavailable(failure.message);
+      else setError(failure.message);
     } finally {
       setLoading(false);
     }
   }
 
+  useEffect(() => { refresh(); }, []);
+
+  async function change(action) {
+    if (loading) return;
+    if (action === 'delete' && !window.confirm('Delete this chat and all its messages?')) return;
+    revision.current++;
+    setLoading(true);
+    try {
+      if (action === 'create') {
+        const chat = await createChat();
+        select(chat.id);
+      } else {
+        await deleteChat(selected);
+        select(null);
+      }
+      await refresh();
+    } catch (failure) {
+      if (failure.status === 401) unavailable(failure.message);
+      else setError(failure.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const active = chats.find(chat => chat.id === selected);
   return (
     <main>
-      <h1>Garmin chat</h1>
-      <p>Ask your Garmin watch</p>
-      <form onSubmit={handleSubmit}>
-        <label htmlFor="message">Your question</label>
-        <div className="question-row">
-          <input
-            id="message"
-            type="text"
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
-            placeholder="Ask a question and include a date range…"
-            disabled={loading}
-          />
-          <button type="submit" disabled={loading || !message.trim()}>Send</button>
-        </div>
-      </form>
-      <section aria-label="Answer" aria-live="polite" aria-busy={loading}>
-        {loading && <p>Preparing your answer…</p>}
-        {answer && (
-          <>
-            {answer.startDate && answer.endDate && (
-              <p className="date-range">
-                Readings: {answer.startDate} through {answer.endDate} (inclusive)
-              </p>
-            )}
-            <p className="answer">{answer.answer}</p>
-          </>
-        )}
-        {!loading && !answer && !error && <p>Your answer will appear here.</p>}
-      </section>
-      {error && <p role="alert">{error}</p>}
+      <aside>
+        <h1>Garmin chat</h1>
+        <button onClick={() => change('create')} disabled={loading}>New chat</button>
+        <nav aria-label="Conversations">
+          {chats.map(chat => (
+            <button key={chat.id} disabled={loading} aria-current={chat.id === selected}
+              onClick={() => select(chat.id)}>
+              {chat.title}
+              <small>{new Date(chat.updatedAt).toLocaleString()}</small>
+            </button>
+          ))}
+        </nav>
+        {loading && <p role="status">Loading chats…</p>}
+        {error && <p role="alert">{error}</p>}
+        <button className="secondary" disabled={loading} onClick={refresh}>Reload list</button>
+      </aside>
+      {active ? (
+        <Transcript key={active.id} chat={active} onSent={refresh}
+          onExpired={unavailable} onDelete={() => change('delete')} />
+      ) : (
+        <section className="empty">
+          <h2>Ask your Garmin watch</h2>
+          {!loading && <p>Start a new chat or select a saved conversation.</p>}
+        </section>
+      )}
     </main>
   );
 }

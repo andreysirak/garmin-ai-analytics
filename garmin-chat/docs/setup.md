@@ -2,7 +2,7 @@
 
 Follow this guide after the [local PostgreSQL/Airflow setup](../../docs/getting-started.md)
 and successful daily-summary and sleep loads. Run all commands from the repository root.
-The reader login, saved private credentials and Kubernetes Secret must agree
+The reader and writer logins, saved private credentials and Kubernetes Secret must agree
 before running `make chat-up`.
 
 [Chat overview](../README.md) · [Analytics reference](analytics-reference.md) · [Verification](testing.md)
@@ -47,8 +47,28 @@ GRANT SELECT ON TABLE staging.stg_garmin_daily_summary_v2, staging.stg_garmin_sl
 TO garmin_chat_reader;
 ```
 
+## Chat writer and schema
+
+Review the [writer setup](../sql/create-writer.sql) and [migration](../sql/001-chat.sql)
+before deployment. Back up the database. As the bootstrap administrator, run
+the following once on a database without the writer or chat schema.
+
+```sh
+psql -X -h 127.0.0.1 -p 5432 -U garmin_analytics -d garmin_analytics -W \
+  -f garmin-chat/sql/create-writer.sql
+```
+
+The script prompts for a distinct writer password and includes the migration.
+If the writer role already exists, verify its privileges and use only
+`001-chat.sql` for a missing schema. The administrator owns the objects.
+The writer receives DML and sequence usage within `chat`. Neither runtime
+login needs schema creation rights. Keep the reader grants unchanged.
+The migration includes the PostgreSQL tables from Spring AI 2.1.0 and Spring
+Session 4.2.0. Review upstream schema changes before upgrading either library.
+
 In the existing mode-0600 `config/credentials.local.json`, preserve all entries
-and add `postgresql.garmin_chat_reader_password` and a **positive JSON integer**
+and add `postgresql.garmin_chat_reader_password`,
+`postgresql.garmin_chat_writer_password` and a **positive JSON integer**
 at `chat.profile_id`. These additional chat entries are not managed by the
 existing infrastructure bootstrap helpers.
 
@@ -63,6 +83,7 @@ sys.path.insert(0, "infrastructure/scripts")
 from local_credentials import DEFAULT_FILE, load_private_json, value
 credentials = load_private_json(DEFAULT_FILE)
 password = value(credentials, "postgresql.garmin_chat_reader_password")
+writer = value(credentials, "postgresql.garmin_chat_writer_password")
 profile = credentials.get("chat", {}).get("profile_id")
 if type(profile) is not int or profile <= 0:
     raise SystemExit("Set chat.profile_id to the selected positive profile ID")
@@ -71,14 +92,16 @@ print(json.dumps({
     "metadata": {"name": "garmin-chat-database", "namespace": "garmin-analytics"},
     "type": "Opaque",
     "stringData": {"username": "garmin_chat_reader", "password": password,
+                   "writer-username": "garmin_chat_writer", "writer-password": writer,
                    "profile-id": str(profile)}
 }))
 PY
 ```
 
 `create` fails rather than replacing an existing Secret. For an **existing chat
-installation**, if the profile key is missing, add just that key before redeploying;
-leave its working username and password untouched:
+installation**, supply the new writer keys and the selected profile before
+redeploying. This merge patch leaves the reader username and password untouched.
+Check the profile against the existing Secret before running it.
 
 ```sh
 python3 - <<'PY' | kubectl --context kind-garmin-ai-analytics -n garmin-analytics \
@@ -86,17 +109,21 @@ python3 - <<'PY' | kubectl --context kind-garmin-ai-analytics -n garmin-analytic
 import json
 import sys
 sys.path.insert(0, "infrastructure/scripts")
-from local_credentials import DEFAULT_FILE, load_private_json
-profile = load_private_json(DEFAULT_FILE).get("chat", {}).get("profile_id")
+from local_credentials import DEFAULT_FILE, load_private_json, value
+credentials = load_private_json(DEFAULT_FILE)
+writer = value(credentials, "postgresql.garmin_chat_writer_password")
+profile = credentials.get("chat", {}).get("profile_id")
 if type(profile) is not int or profile <= 0:
     raise SystemExit("Set chat.profile_id to the selected positive profile ID")
-print(json.dumps({"stringData": {"profile-id": str(profile)}}))
+print(json.dumps({"stringData": {"profile-id": str(profile),
+                                "writer-username": "garmin_chat_writer",
+                                "writer-password": writer}}))
 PY
 ```
 
-Helm injects `username`, `password` and `profile-id` using `secretKeyRef`, without
+Helm injects both credential pairs and `profile-id` using `secretKeyRef`, without
 storing their values in the release. Custom Secret/key names are configurable
-through `database.existingSecret`, `usernameKey`, `passwordKey`, `profileIdKey`.
+through the [database chart settings](configuration.md).
 The internal database URL defaults to
 `garmin-postgresql.garmin-analytics.svc.cluster.local:5432/garmin_analytics`.
 Preserve the original working credentials when rebuilding the cluster. Updating

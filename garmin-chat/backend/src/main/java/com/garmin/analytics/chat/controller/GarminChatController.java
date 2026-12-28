@@ -4,6 +4,7 @@ import com.garmin.analytics.chat.model.ChatAnswer;
 import com.garmin.analytics.chat.service.GarminChatService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,5 +25,5 @@ public class GarminChatController {
     return service.answer(request.message());
   }
 
-  public record ChatRequest(@NotBlank String message) {}
+  public record ChatRequest(@NotBlank @Size(max = 8000) String message) {}
 }

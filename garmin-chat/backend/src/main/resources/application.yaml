@@ -44,6 +44,11 @@ spring:
       read-timeout: ${OLLAMA_REQUEST_TIMEOUT:300s}
 
 garmin:
+  history:
+    url: ${GARMIN_CHAT_HISTORY_URL:${spring.datasource.url}}
+    username: ${GARMIN_CHAT_HISTORY_USERNAME:garmin_chat_writer}
+    password: ${GARMIN_CHAT_HISTORY_PASSWORD}
+    memory-tokens: ${GARMIN_CHAT_MEMORY_TOKENS:2048}
   chat:
     profile-id: ${GARMIN_CHAT_PROFILE_ID}
     timezone: ${GARMIN_CHAT_TIMEZONE:Europe/Oslo}
@@ -57,7 +62,7 @@ management:
         include: health
   endpoint:
     health:
-      show-details: always
+      show-details: never
       probes:
         enabled: true
       group:
@@ -72,3 +77,5 @@ logging:
     org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration: "OFF"
     org.springframework.ai.tool.method.MethodToolCallback: "OFF"
     org.springframework.ai.model.tool.DefaultToolCallingManager: "OFF"
+    org.springframework.ai.session.advisor.SessionTurnAdvisor: "OFF"
+    org.springframework.ai.session.support.SessionEventCodec: "OFF"
