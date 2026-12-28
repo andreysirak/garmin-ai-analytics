@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
-from local_credentials import ANALYTICS_PASSWORD, DEFAULT_FILE, load, value
+from local_credentials import ANALYTICS_PASSWORD, CHAT_PASSWORD, DEFAULT_FILE, load, value
 
 
 def kubectl(context: str, *arguments: str, contents: str | None = None) -> str:
@@ -21,11 +21,20 @@ def kubectl(context: str, *arguments: str, contents: str | None = None) -> str:
             capture_output=True, text=True, check=True,
         ).stdout
     except (OSError, subprocess.CalledProcessError):
-        raise ValueError("Kubernetes credential operation failed; check context and access") from None
+        raise ValueError("Kubernetes credential operation failed; check context and access, then run make kuber") from None
 
 
 def desired_secrets(credentials: dict, scope: str) -> list[tuple[str, str, dict]]:
     """Map each fixed Secret key to its local entry name and value."""
+    if scope == "all":
+        return [secret for part in ("analytics", "chat", "airflow")
+                for secret in desired_secrets(credentials, part)]
+    if scope == "chat":
+        return [("garmin-analytics", "garmin-chat-database", {
+            "username": ("chat login", "garmin_chat_app"),
+            "password": (CHAT_PASSWORD, value(credentials, CHAT_PASSWORD)),
+            "profile-id": ("chat.profile_id", str(credentials["chat"]["profile_id"])),
+        })]
     if scope == "analytics":
         return [("garmin-analytics", "garmin-postgresql",
                  {"password": (ANALYTICS_PASSWORD, value(credentials, ANALYTICS_PASSWORD))})]
@@ -88,11 +97,11 @@ def apply(context: str, credentials: dict, scope: str) -> None:
     """Create absent credentials after all comparisons succeed, preserving existing Secrets."""
     for manifest in checked_secrets(context, credentials, scope):
         kubectl(context, "create", "-f", "-", contents=json.dumps(manifest))
-    if scope == "airflow":
-        create_runtime_secrets(context)
+    if scope in ("airflow", "all"):
+        runtime_secrets(context, create=True)
 
 
-def create_runtime_secrets(context: str) -> None:
+def runtime_secrets(context: str, create: bool) -> None:
     """Keep existing session/UI Secrets; newly generated values never enter argv or logs."""
     settings = [
         ("airflow", "airflow-api-secret-key", "api-secret-key"),
@@ -101,8 +110,13 @@ def create_runtime_secrets(context: str) -> None:
         ("airflow-jobs", "garmin-access-token", "expires-at"),
     ]
     for namespace, name, key in settings:
-        if read_secret(context, namespace, name) is not None:
+        existing = read_secret(context, namespace, name)
+        if existing is not None:
+            if not existing.get("data", {}).get(key):
+                raise ValueError(f"Missing key {key} in Secret {namespace}/{name}. Check the existing Secret")
             continue
+        if not create:
+            raise ValueError(f"Missing Secret {namespace}/{name}. Run make kuber")
         setting = secrets.token_hex(24)
         if key == "passwords.json":
             setting = json.dumps({"admin": setting})
@@ -117,18 +131,23 @@ def create_runtime_secrets(context: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["validate", "check", "apply"])
-    parser.add_argument("--scope", choices=["analytics", "airflow"], required=True)
+    parser.add_argument("--scope", choices=["analytics", "airflow", "chat", "all"], required=True)
     parser.add_argument("--file", type=Path, default=os.environ.get("CREDENTIALS_FILE", DEFAULT_FILE))
     parser.add_argument("--context", default=os.environ.get("KUBE_CONTEXT", "kind-garmin-ai-analytics"))
     args = parser.parse_args()
     try:
         credentials = load(args.file, args.scope)
-        if args.scope == "airflow":
+        if args.scope in ("airflow", "all"):
             from import_airflow_connections import configured_connections
             configured_connections(credentials, Path(os.environ.get("AIRFLOW_CONNECTIONS_FILE",
                                                                       "config/connections.json")))
         if args.action == "check":
-            checked_secrets(args.context, credentials, args.scope)
+            missing = checked_secrets(args.context, credentials, args.scope)
+            if missing:
+                metadata = missing[0]["metadata"]
+                raise ValueError(f"Missing namespace or Secret {metadata['namespace']}/{metadata['name']}. Run make kuber")
+            if args.scope in ("airflow", "all"):
+                runtime_secrets(args.context, create=False)
         elif args.action == "apply":
             apply(args.context, credentials, args.scope)
     except ValueError as exception:

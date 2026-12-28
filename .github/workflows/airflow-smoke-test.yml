@@ -24,10 +24,6 @@ jobs:
           curl --fail --location --retry 3 -o kind-linux-amd64 https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
           echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind-linux-amd64" | sha256sum --check
           sudo install -m 0755 kind-linux-amd64 /usr/local/bin/kind
-      - name: Create cluster
-        run: |
-          make prepare-database-storage
-          make cluster-create
       - name: Deploy infrastructure
         run: |
           # Disposable CI configuration only; never copy real credentials into the workflow.
@@ -41,7 +37,9 @@ jobs:
               "postgres_password": "synthetic-smoke-admin",
               "password": "synthetic-smoke-metadata",
           }
+          credentials["chat"]["profile_id"] = 1
           credentials["postgresql"] = {
+              "garmin_chat_app_password": "synthetic-smoke-chat",
               "garmin_analytics_password": "synthetic-smoke-bootstrap",
               "garmin_schema_manager_password": "synthetic-smoke-schema",
               "garmin_loader_password": "synthetic-smoke-loader",
@@ -49,7 +47,9 @@ jobs:
           with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
               json.dump(credentials, stream)
           PY
-          make infra-up
+          make kuber
+          make postgres
+          make airflow
       - name: Run DAG smoke test
         run: make test-infra
       - name: Show Kubernetes diagnostics

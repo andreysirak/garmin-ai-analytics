@@ -12,12 +12,15 @@ from postgresql_client import psql_binary
 def main() -> None:
     client = psql_binary()
     context = os.environ.get("KUBE_CONTEXT", "kind-garmin-ai-analytics")
-    result = subprocess.run(
-        ["kubectl", "--context", context, "-n", "garmin-analytics", "get", "secret",
-         "garmin-postgresql", "-o", "json"],
-        check=True, capture_output=True, text=True,
-    )
-    password = base64.b64decode(json.loads(result.stdout)["data"]["password"]).decode()
+    try:
+        result = subprocess.run(
+            ["kubectl", "--context", context, "-n", "garmin-analytics", "get", "secret",
+             "garmin-postgresql", "-o", "json"],
+            check=True, capture_output=True, text=True,
+        )
+        password = base64.b64decode(json.loads(result.stdout)["data"]["password"]).decode()
+    except (subprocess.CalledProcessError, ValueError, KeyError):
+        sys.exit("Cannot read the garmin-postgresql password Secret. Check the context and run make kuber")
     environment = {**os.environ, "PGCONNECT_TIMEOUT": "10", "PGPASSFILE": "/dev/null"}
     command = [
         client, "-X", "-w", "-h", "127.0.0.1", "-p", "5432", "-U", "garmin_analytics",

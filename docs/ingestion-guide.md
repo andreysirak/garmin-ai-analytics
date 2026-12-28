@@ -1,7 +1,7 @@
 # Run and develop the ingestion pipeline
 
 This guide retains the task, archive, handoff and development details previously
-in the root README. Complete the [installation guide](getting-started.md) first.
+in the root README. Follow [Getting Started](getting-started.md) through `make airflow` first.
 All commands run from the repository root.
 
 [Project overview](../README.md) · [Architecture](architecture.md) · [Contribution guide](../CONTRIBUTING.md)
@@ -10,11 +10,14 @@ All commands run from the repository root.
 
 The local scheduler uses four LocalExecutor workers and a 2 GiB memory limit.
 If it enters `CrashLoopBackOff` with reason `OOMKilled`, apply the checked-in
-Airflow settings with `make infra-up` before running commands in its container.
+Airflow settings with `make airflow` before running commands in its container.
 
 After upgrading the Python operator package, rebuild and load the Airflow image
 and restart the scheduler/DAG processor (`make kind-load-airflow-image airflow-operator-rollout`).
-The existing summary/sleep image tags both contain the shared ingestion JAR.
+Both ingestion image tags contain the shared JAR. To rebuild just one, use
+`make docker-build-summary` or `make docker-build-sleep`. To build and load
+one tag into kind, use `make kind-load-ingestion-java-summary-image` or
+`make kind-load-ingestion-java-sleep-image`.
 
 ```bash
 make airflow-password

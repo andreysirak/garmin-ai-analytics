@@ -1,19 +1,8 @@
 # One local setup file
 
-From the repository root:
-
-```bash
-cp config/credentials.example.json config/credentials.local.json
-chmod 600 config/credentials.local.json
-```
-
-Edit this one file in a private editor. Fill in each placeholder once, then deploy
-to an already prepared kind cluster with:
-
-```bash
-make postgresql-up
-make infra-up
-```
+Use [Getting Started](getting-started.md#2-credentials) to create
+`config/credentials.local.json`. For an existing installation, first recover the
+working values using the table below.
 
 No PostgreSQL password prompts or manually duplicated `config/connections.json`
 passwords are required. The credentials file must remain a regular, non-symlink
@@ -24,41 +13,9 @@ strings. Secret values never belong in shell arguments, logs, commits, or issues
 
 ## Why this local workaround exists
 
-An external secrets manager and an Airflow external secrets backend are deliberately
-not integrated yet. For this small local kind + Colima application, the project
-currently favors a simple setup over operating another service or adding cloud
-authentication and secret-provider integration just for development credentials.
-
-The workaround keeps responsibilities explicit:
-
-- `config/connections.example.json` defines where and as whom Airflow connects.
-  It is checked in and contains no Garmin connection passwords.
-- `config/credentials.local.json` is the single private source for actual database
-  passwords, the Garmin API key, and the Airflow Fernet setting (empty by default
-  for new local installations).
-- Optional `config/connections.json` provides local definition overrides and
-  additional connections; it does not duplicate the two Garmin passwords.
-
-Deployment validates the private file and checks for conflicts, creates missing
-Kubernetes Secrets through stdin, and configures database roles. The connection
-importer combines the checked-in definitions with the private passwords in memory
-and sends the resolved payload through stdin to Airflow. The empty local Fernet
-setting stores connection passwords and Variables unencrypted in metadata. An
-existing installation with a nonempty key continues using encryption. No resolved
-JSON password file or separate credential snapshot is generated.
-
-Kubernetes Secrets are still used to supply credentials to running workloads.
-They are the runtime delivery mechanism; the local file is the current setup and
-rebuild source. This arrangement does not provide centralized secret management,
-rotation, or access auditing. The developer remains responsible for protecting
-and backing up the file, preserving any existing Fernet key, and coordinating
-rotations.
-
-Revisit an external secrets manager when shared environments or cloud deployment
-justify the integration. The connection definitions can remain unchanged: replace
-the private-file password lookup with the chosen manager's lookup rather than
-adding password copies to the definitions. This is a deliberate local development
-trade-off, not a claim that a plaintext file replaces production secret management.
+Setup uses a private file, runtime workloads use Kubernetes Secrets, and Airflow
+tasks use Connections. There is no external secrets service. Protect the file,
+editor backups and database dumps. Coordinate rotations explicitly.
 
 ## Accounts and field mapping
 
@@ -75,6 +32,8 @@ These are the accounts configured by the checked-in
 | `postgresql.garmin_schema_manager_password` | `garmin_schema_manager`, schema setup | Previous private config / Airflow `garmin_analytics_schema` Connection |
 | `postgresql.garmin_loader_password` | `garmin_loader`, staging reads/writes | Previous private config / Airflow `garmin_analytics_loader` Connection |
 | `airflow.fernet_key` | Empty for fresh local setup; preserve the original value when encryption is already enabled | `airflow/airflow-fernet-key`, key `fernet-key` |
+| `postgresql.garmin_chat_app_password` | `garmin_chat_app`, read staging and write sessions | `garmin-analytics/garmin-chat-database`, key `password` |
+| `chat.profile_id` | Positive JSON integer for server-side selection | Same Secret, key `profile-id` |
 | `garmin.api_key` | Garmin Personal API authentication | Existing private config / `garmin-auth/garmin-api-credentials`, key `api-key` |
 
 Airflow enables its separate `postgres` administrator and `airflow` login, so their
@@ -86,7 +45,7 @@ and requires no password.
 
 ### Fresh installation
 
-Choose five database passwords and supply the Garmin API key. Leave the template's
+Choose six database passwords, a profile and a real or synthetic API value as described in [Getting Started](getting-started.md). Leave the template's
 Fernet setting empty:
 
 ```json
@@ -105,12 +64,13 @@ Keep the empty string explicitly in the file; missing, null, whitespace-only, an
 invalid nonempty values such as `"test"` are rejected. Existing encryption remains
 supported: a nonempty value must be a URL-safe base64-encoded 32-byte key.
 
-`make postgresql-up` requires only the three `postgresql.*` password fields; it
-works with no `garmin` or `airflow` section. `make infra-up` additionally requires
-both Airflow database passwords, the explicit Fernet setting, the Garmin API key,
-and both application-role passwords used to generate connections. Placeholders are errors,
-not usable default credentials. Each target validates its file fields and compares
-managed live Secrets before applying Kubernetes manifests.
+`make kuber` validates the complete file and Connection definitions before
+preparing the cluster. It checks all configured Secrets before creating missing
+ones. The Chat Secret also carries the fixed username `garmin_chat_app`.
+`make postgres` uses the three analytics bootstrap, schema and loader passwords.
+`make airflow` checks Airflow and Garmin credentials. `make chat` checks the
+Chat Secret and profile against the local file and staging data.
+Only the last two commands need a running analytics database.
 
 ### Existing cluster: adopt the values already in use
 
@@ -126,7 +86,7 @@ preserving `garmin.api_key` and all working values.
    Connections, even if the metadata files were preserved. The empty local default
    applies to new installations; it does not migrate existing encrypted values.
    For an existing unencrypted installation, keep `"fernet_key": ""`.
-3. For the two application roles, copy their existing passwords from the old
+3. For the schema manager and loader, copy their existing passwords from the old
    private connection configuration or password manager. The current Airflow
    Connections are another source when decrypted by the current installation
    using its original Fernet setting. An older schema Connection may still be named
@@ -139,12 +99,13 @@ preserving `garmin.api_key` and all working values.
 5. Check configuration without applying anything:
 
    ```bash
-   make analytics-credentials-check
-   make airflow-credentials-check
+   python3 infrastructure/scripts/database_credentials.py validate --scope all
+   python3 infrastructure/scripts/database_credentials.py check --scope all
    ```
 
-Conflicts name the local entry and Secret/key, never either value. Missing Secret
-keys are also conflicts. Deployment creates absent Secrets through stdin and never
+The live check expects all Secrets to exist. For a missing Secret, verify the
+original values before running `make kuber`. Conflicts name the local entry and Secret/key, never either value. Missing Secret
+keys are also conflicts. `make kuber` creates absent Secrets through stdin and never
 patches/replaces existing ones. The metadata connection URI is derived from the
 Airflow login password with proper URL encoding. API/access errors abort rather
 than being interpreted as an absent Secret.
@@ -168,13 +129,13 @@ actual passwords through this mapping:
 | `garmin_analytics_schema` | `postgresql.garmin_schema_manager_password` |
 | `garmin_analytics_loader` | `postgresql.garmin_loader_password` |
 
-After Airflow is ready, `make infra-up` reads those definitions, resolves the
+After Airflow is ready, `make airflow` reads those definitions, resolves the
 passwords, and registers both connections. Normal setup requires editing only
 `credentials.local.json` for passwords, not copying a connection file.
 
 An optional mode-0600 `config/connections.json` can override individual definition
 fields or add unrelated connections. `AIRFLOW_CONNECTIONS_FILE` selects an
-alternative override file. Absent or empty override files are fine. Partial
+alternative override file. Omit the file or use an empty JSON object for no overrides. Partial
 overrides keep unspecified default fields; both required Garmin IDs remain.
 The resolved settings, port ranges, PostgreSQL type, and intended dedicated logins
 are validated before import. Managed password fields in either definition file
@@ -198,8 +159,8 @@ installations retain encryption with their original key.
 ## Rebuild and explicit rotation
 
 Preserve this same local file with both host database directories. After explicit
-cluster recreation, `make postgresql-up` and `make infra-up` recreate missing
-database/API/Fernet Secrets from the same values and reattach existing data. Role
+cluster recreation, `make kuber` recreates missing Secrets from the same values.
+The database stages reattach existing data. Role
 passwords and Airflow connections continue to match. There are no
 `db-secrets-export`/`db-secrets-restore` snapshots. Protect the local file with your
 database backups; preserve the original Fernet key whenever encryption is enabled.

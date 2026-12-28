@@ -13,6 +13,7 @@ ROLE_PASSWORDS = {
     "garmin_schema_manager": "postgresql.garmin_schema_manager_password",
     "garmin_loader": "postgresql.garmin_loader_password",
 }
+CHAT_PASSWORD = "postgresql.garmin_chat_app_password"
 AIRFLOW_FIELDS = ["airflow.database.postgres_password", "airflow.database.password",
                   "airflow.fernet_key", "garmin.api_key", *ROLE_PASSWORDS.values()]
 
@@ -27,6 +28,8 @@ def load_private_json(path: Path) -> dict:
             if stat.S_IMODE(info.st_mode) != 0o600:
                 raise ValueError("Configuration file requires mode 0600; run chmod 600 on it")
             contents = json.load(stream)
+    except FileNotFoundError:
+        raise ValueError(f"Missing {path}. Start with config/credentials.example.json (see docs/getting-started.md)") from None
     except (OSError, UnicodeError, json.JSONDecodeError):
         raise ValueError("Cannot read private JSON configuration; check the file and its syntax") from None
     if not isinstance(contents, dict):
@@ -56,10 +59,17 @@ def load(path: Path, scope: str) -> dict:
     """Validate analytics, Airflow, or generated-connection configuration before any writes."""
     credentials = load_private_json(path)
     fields = {
+        "all": [ANALYTICS_PASSWORD, CHAT_PASSWORD, *AIRFLOW_FIELDS],
+        "chat": [CHAT_PASSWORD],
         "analytics": [ANALYTICS_PASSWORD, *ROLE_PASSWORDS.values()],
         "airflow": AIRFLOW_FIELDS,
         "connections": list(ROLE_PASSWORDS.values()),
     }[scope]
     for entry in fields:
         value(credentials, entry)
+    if scope in ("all", "chat"):
+        chat = credentials.get("chat")
+        profile = chat.get("profile_id") if isinstance(chat, dict) else None
+        if type(profile) is not int or not 0 < profile < 2**63:
+            raise ValueError("chat.profile_id: supply a positive JSON integer within PostgreSQL bigint range")
     return credentials

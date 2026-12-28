@@ -1,6 +1,25 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
+  "if": {
+    "required": ["localBootstrap"],
+    "properties": {"localBootstrap": {"const": true}}
+  },
+  "then": {
+    "required": ["database"],
+    "properties": {
+      "database": {
+        "description": "make chat prepares only the local analytics database and its standard Secret.",
+        "const": {
+          "url": "jdbc:postgresql://garmin-postgresql.garmin-analytics.svc.cluster.local:5432/garmin_analytics",
+          "existingSecret": "garmin-chat-database",
+          "usernameKey": "username",
+          "passwordKey": "password",
+          "profileIdKey": "profile-id"
+        }
+      }
+    }
+  },
   "properties": {
     "chat": {
       "type": "object",

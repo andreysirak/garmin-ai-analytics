@@ -6,9 +6,9 @@ observations, not guarantees for the current revision.
 
 ## Run it
 
-- [Install the local PostgreSQL and Airflow stack](getting-started.md).
+- [Getting Started with Chat, analytics PostgreSQL and optional Airflow](getting-started.md).
 - [Run the ingestion pipeline](ingestion-guide.md#4-run-the-pipeline).
-- [Set up and deploy the chat](../garmin-chat/docs/setup.md).
+- [Inspect Chat deployment and model setup](../garmin-chat/docs/setup.md).
 - [Choose chat model, limits and timeouts](../garmin-chat/docs/configuration.md).
 - [Configure credentials](credentials.md) and [preserve databases across rebuilds](database-storage.md).
 

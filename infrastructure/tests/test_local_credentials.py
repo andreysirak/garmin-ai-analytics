@@ -26,6 +26,13 @@ class LocalCredentialsTest(unittest.TestCase):
         self.credentials = synthetic_credentials()
         private_json(self.path, self.credentials)
 
+    def test_profile_must_be_a_positive_bigint_before_cluster_creation(self):
+        for profile in ("1", True, None, -1, 0, 2**63):
+            self.credentials["chat"]["profile_id"] = profile
+            private_json(self.path, self.credentials)
+            with self.subTest(profile=profile), self.assertRaisesRegex(ValueError, "chat.profile_id"):
+                config.load(self.path, "all")
+
     def test_analytics_requires_only_its_three_passwords(self):
         private_json(self.path, {"postgresql": self.credentials["postgresql"]})
         config.load(self.path, "analytics")
@@ -103,6 +110,13 @@ class LocalCredentialsTest(unittest.TestCase):
 class SecretConfigurationTest(unittest.TestCase):
     def setUp(self):
         self.credentials = synthetic_credentials()
+
+    def test_chat_conflict_blocks_every_creation_including_analytics(self):
+        with patch.object(database, "read_secret", side_effect=[None, {"data": {}}]), \
+             patch.object(database, "kubectl") as kubectl:
+            with self.assertRaisesRegex(ValueError, "garmin-chat-database"):
+                database.apply("kind-synthetic", self.credentials, "all")
+            kubectl.assert_not_called()
 
     def test_fresh_analytics_setup_streams_bootstrap_password_without_api_key(self):
         self.credentials.pop("garmin")
@@ -210,7 +224,7 @@ class NoninteractiveRolesTest(unittest.TestCase):
 
     def test_new_passwords_go_to_native_psql_over_stdin_only(self):
         success = subprocess.CompletedProcess([], 0, "", "")
-        with patch.object(roles, "checked_secrets"), \
+        with patch.object(roles, "checked_secrets", return_value=[]), \
              patch.object(roles, "existing_passwords", return_value=set()), \
              patch.object(roles, "check_password") as verify, \
              patch.object(roles, "psql", return_value=success) as psql:
@@ -225,7 +239,7 @@ class NoninteractiveRolesTest(unittest.TestCase):
         self.assertEqual(verify.call_count, 2)
 
     def test_existing_passwords_are_verified_and_never_reset(self):
-        with patch.object(roles, "checked_secrets"), \
+        with patch.object(roles, "checked_secrets", return_value=[]), \
              patch.object(roles, "existing_passwords", return_value=set(roles.ROLE_PASSWORDS)), \
              patch.object(roles, "check_password"), \
              patch.object(roles, "psql", return_value=subprocess.CompletedProcess([], 0)) as psql:
@@ -234,7 +248,7 @@ class NoninteractiveRolesTest(unittest.TestCase):
         self.assertIn("CREATE ROLE garmin_loader", psql.call_args.args[2])
 
     def test_password_mismatch_stops_before_grants_or_password_changes(self):
-        with patch.object(roles, "checked_secrets"), \
+        with patch.object(roles, "checked_secrets", return_value=[]), \
              patch.object(roles, "existing_passwords", return_value={"garmin_loader"}), \
              patch.object(roles, "check_password", side_effect=ValueError("existing password conflicts")), \
              patch.object(roles, "psql") as psql:
@@ -246,6 +260,27 @@ class NoninteractiveRolesTest(unittest.TestCase):
         with patch.object(roles, "psql", return_value=subprocess.CompletedProcess([], 0)):
             with self.assertRaisesRegex(ValueError, "require password"):
                 roles.check_password("kind-synthetic", "garmin_loader", "synthetic")
+
+    def test_missing_profile_stops_before_grants(self):
+        with patch.object(roles, "checked_secrets", return_value=[]), \
+             patch.object(roles, "psql", return_value=subprocess.CompletedProcess([], 0, "f")) as psql:
+            with self.assertRaisesRegex(ValueError, "chat.profile_id"):
+                roles.configure("kind-synthetic", self.credentials, chat=True)
+        self.assertEqual(psql.call_count, 1)
+        self.assertIn("SELECT EXISTS", psql.call_args.args[2])
+
+    def test_existing_chat_login_is_checked_and_session_tables_are_reused(self):
+        with patch.object(roles, "checked_secrets", return_value=[]), \
+             patch.object(roles, "existing_passwords", return_value={"garmin_chat_app"}), \
+             patch.object(roles, "check_password") as check, \
+             patch.object(roles, "psql", return_value=subprocess.CompletedProcess([], 0, "t")) as psql:
+            roles.configure("kind-synthetic", self.credentials, chat=True)
+        check.assert_called_with("kind-synthetic", "garmin_chat_app", "synthetic-chat")
+        self.assertEqual(psql.call_count, 2)
+        sql = psql.call_args.args[2]
+        self.assertIn("CREATE TABLE IF NOT EXISTS AI_SESSION", sql)
+        self.assertNotIn("DROP ", sql)
+        self.assertNotIn("synthetic-chat", sql)
 
     def test_rpc_uses_no_tty_and_keeps_passwords_out_of_argv(self):
         with patch.object(roles.subprocess, "run") as run:

@@ -30,7 +30,7 @@ def main() -> None:
         )
         node = json.loads(result.stdout)[0]
     except (OSError, subprocess.CalledProcessError, ValueError, IndexError):
-        sys.exit("Cannot inspect the kind node. Start Docker and run make cluster-create first.")
+        sys.exit("Cannot inspect the kind node. Start Docker and run make kuber first.")
     if not valid_mapping(node.get("HostConfig", {}).get("PortBindings", {})):
         sys.exit(
             "PostgreSQL requires kind mapping 127.0.0.1:5432 -> 30432/tcp.\n"
@@ -38,7 +38,7 @@ def main() -> None:
             "Back up PostgreSQL, Airflow metadata, and Kubernetes Secrets first; see\n"
             "docs/postgresql.md#existing-clusters-back-up-before-recreation.\n"
             "Only after checking those backups, manually delete/recreate the cluster using\n"
-            "infrastructure/kind/cluster.yaml, restore data/Secrets, and rerun make postgresql-up."
+            "infrastructure/kind/cluster.yaml, restore data/Secrets, and rerun make postgres."
         )
     psql_binary()
     print("PostgreSQL loopback mapping and local psql are available")

@@ -55,7 +55,8 @@ else:
             "SCENARIO": scenario,
         }
         result = subprocess.run(
-            ["bash", str(ROOT / "infrastructure/scripts/bootstrap.sh"), "--postgresql-only"],
+            [sys.executable, str(ROOT / "infrastructure/scripts/database_credentials.py"),
+             "apply", "--scope", "analytics"],
             env=environment, capture_output=True, text=True,
         )
         calls = (self.directory / "calls").read_text()
@@ -96,7 +97,7 @@ else:
         invalid = private_json(self.directory / "invalid.json", {})
         environment = {**os.environ, "PATH": f"{self.directory}:{os.environ['PATH']}",
                        "CALLS": str(self.directory / "preflight-calls")}
-        for target in ("postgresql-up", "infra-up"):
+        for target in ("postgres", "airflow"):
             with self.subTest(target=target):
                 result = subprocess.run(
                     ["make", target, f"CREDENTIALS_FILE={invalid}"], cwd=ROOT,

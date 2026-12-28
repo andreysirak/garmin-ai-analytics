@@ -13,7 +13,7 @@ Contributions are welcome, whether you want to fix a bug, improve tests or docum
 
 1. Browse [open issues](https://github.com/andreysirak/garmin-ai-analytics/issues) for a focused task, or open an issue to suggest an improvement. If you're new to the project, look for `good first issue` when available; not every issue is ready for external contribution.
 2. Comment on an issue to discuss scope before investing time, especially for architecture, infrastructure, API, or data-model changes. You do not need an assignment to propose a change.
-3. **Fork** the repository into your GitHub account, create a branch from `main` in your fork, and implement one focused change. See [Quick start](README.md#quick-start) for the local setup.
+3. **Fork** the repository into your GitHub account, create a branch from `main` in your fork, and implement one focused change. See [Getting Started](docs/getting-started.md) for local setup and synthetic Chat data.
 4. Use **synthetic fixtures only**: never include personal Garmin responses, API keys, bearer tokens, local credentials, or other secrets in code, tests, logs, issues, or PRs.
 5. Run the relevant Java, Python, or infrastructure checks described below. You don't need a running Garmin account or real personal data to submit a contribution.
 6. Open a pull request **from your fork to this repository's `main`**, link the issue (for example, `Closes #123` when appropriate), describe the change and verification, and respond to review feedback. Include the AI-assisted development note below if you used AI tools.
@@ -60,6 +60,9 @@ description or a PR comment, for example:
 > - **Remaining concerns:** [none, or linked follow-up issues]
 
 This is a transparency and engineering-quality note, not a claim that AI-generated code is independently trustworthy. Do not include secrets, private data, or sensitive prompts.
+
+<details>
+<summary>AI assistant authorization, Git history safeguards and example prompts</summary>
 
 ### AI assistant environments and authorization
 
@@ -185,6 +188,8 @@ Report exactly what changed and what verification was actually performed.
 
 See [Retrospective 001 — Garmin API Integration](docs/retrospectives/0001-garmin-api-integration.md) for the lessons behind this workflow.
 
+</details>
+
 ## Java style
 
 Java code follows the Google Java Style Guide: two-space indentation, explicit
@@ -241,29 +246,11 @@ pytest -q airflow/tests garmin-airflow-operators/tests \
   garmin-integration/garmin-data-ingestion/python/tests
 ```
 
-The shared ingestion and load operators are exported as
-`garmin_data_ingestion.GarminIngestionOperator` and
-`garmin_airflow_operators.GarminJsonToPostgresOperator`; `airflow/Dockerfile` copies
-both packages alongside `garmin_auth`. Rebuild/load the Airflow image and run
-`make airflow-operator-rollout` after operator changes. Both ingestion image tags
-continue to use the same shared JAR. The DAG constructs the attempt-directory
-template and passes it through the required `output_dir` parameter; `mount_path`
-controls only the stable PVC mount.
+Run Python tests with mocked Kubernetes operations and synthetic HTTP fixtures.
+Never authenticate against Garmin in tests. For changes to operators, see the
+[ingestion development guide](docs/ingestion-guide.md#development-and-verification).
 
-The loading project is `garmin-airflow-operators/`, with a standard `src/` layout
-and packaged SQL resources. `GarminDataCheckOperator` validates active ingestion
-archives before `GarminJsonToPostgresOperator` runs the UPSERT through Airflow's
-SQL operator. Unit tests use temporary files and mock XCom and SQL execution.
-DAG tests resolve the named file XCom reference with a mocked task instance
-and inspect wiring and rendered dates. See [issue #38 verification](docs/verification/0038-daily-summary-loader.md)
-for the unit-only commands.
-
-Python tests mock Kubernetes operations and use synthetic credentials and
-local HTTP fixtures. Ingestion tests cover explicit query dates, opaque query
-values, stable PVC mounts, directory and JSON-file path XComs, and the date/try-number layout with
-completed and unmarked archive fixtures. Do not run authentication against Garmin from tests.
-See [issue #32 verification](docs/verification/0032-python-ingestion.md) for the
-recorded isolated Airflow/Kubernetes retry check and its test-only substitutions.
+## Infrastructure and Chat verification
 
 Pull requests should pass **Validate infrastructure**, **Garmin API Integration
 Java**, and **Garmin API Integration Python**. Keep **Garmin API Integration
@@ -274,14 +261,13 @@ status-check configuration continues to match. Run the optional **Airflow Smoke
 Test** when changing Kubernetes or Airflow execution. Do not use Garmin
 credentials in CI.
 
-For analytics PostgreSQL infrastructure changes, also run the bootstrap tests with
-`python3 -m unittest discover -s infrastructure/tests -v`. On the local kind
-cluster, run `make postgresql-up`, set the loader password and import the local
-Airflow connection as documented, then run `make postgresql-verify` to check
-roles, Mac/internal client connectivity, and synthetic-row persistence across
-Pod replacement and deployment rollback. See
-[Local analytics PostgreSQL](docs/postgresql.md) for the verification behavior
-and storage lifecycle.
+For infrastructure changes run `python3 -m unittest discover -s infrastructure/tests -v`
+and `make infra-validate`. See [Chat verification](garmin-chat/docs/testing.md#offline-verification)
+for backend, frontend, chart and evaluation tests.
+
+Reserve `make postgresql-verify` for a disposable full stack with Airflow.
+It replaces a Pod and tests Helm rollback. Read the
+[verification procedure](docs/postgresql.md#verify-persistence) first.
 
 ## Documentation changes
 

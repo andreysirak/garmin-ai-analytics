@@ -56,11 +56,10 @@ setup file preserves credentials and the Fernet setting across rebuilds (empty
 for fresh local installations, original key for existing encrypted metadata).
 Existing node-local installations require a one-time migration.
 
-`make stack-up` composes the existing startup targets; `make stack-restart`
-reapplies them and restarts workloads in place. Both check creation-time kind
-settings before deployment and require an explicit, backed-up rebuild when they
-differ. The [manual Quick start](getting-started.md#quick-start) remains supported;
-see [startup/restart and rebuild behavior](database-storage.md#startup-and-restart-55).
+[Getting Started](getting-started.md) describes the independent bootstrap
+and restart commands. Only ingestion requires Airflow and its metadata database.
+Check [storage and rebuild behavior](database-storage.md#explicit-rebuild-after-migration-55)
+before changing kind node settings.
 
 **Environment:** This is a local development deployment running on the developer's Mac, not a production-grade or always-on service. See [Kubernetes execution decision](decisions/0001-kubernetes-execution.md) for why local kind was chosen over managed cloud services and what a GCP Cloud Composer migration would require.
 
@@ -81,10 +80,12 @@ kind cluster "garmin-ai-analytics"
 │   └── ingestion Pods (ServiceAccount airflow-job)
 │       ├── read-only garmin-access-token Secret mount
 │       └── garmin-raw-data PVC (daily summary and sleep JSON)
-└── namespace garmin-analytics (optional: make postgresql-up)
+└── namespace garmin-analytics
     ├── garmin-postgresql StatefulSet, NodePort Service and headless Service (Bitnami chart)
     ├── garmin-postgresql password Secret
-    └── garmin-postgresql-data PVC (garmin_analytics database)
+    ├── garmin-postgresql-data PVC (garmin_analytics database)
+    ├── garmin-chat-database Secret
+    └── Chat backend, frontend and Ollama (node-local model PVC)
 ```
 
 - Kustomize (`infrastructure/kubernetes`): namespaces, ServiceAccount, RBAC, volumes.
@@ -298,19 +299,10 @@ unencrypted in metadata to avoid a key-generation step. Existing encrypted
 installations retain their original key. The developer manages file backups
 and credential rotation. See [the local workaround and future integration boundary](credentials.md#why-this-local-workaround-exists).
 
-Copy `config/credentials.example.json` to the ignored
-`config/credentials.local.json` and set its permissions to `0600`. It contains
-`garmin.api_key`, the five configured PostgreSQL passwords, and Airflow's Fernet
-setting (empty for fresh local setup). Each deployment validates its required
-fields and checks live Secrets before applying changes. Missing Secrets are
-created through stdin; mismatches fail
-with entry names only. Existing Secret values are never overwritten. Analytics
-deployment does not require a Garmin key. Role passwords and Airflow's managed
-passwords come from this same file without interactive setup. The checked-in
-`config/connections.example.json` defines both Garmin connections; optional local
-overrides are merged, passwords resolved in memory, and the validated payload sent
-through stdin directly to Airflow's model. No credential snapshot or JSON import
-file is generated. See [account mapping and adoption](credentials.md).
+`make kuber` supplies missing Secrets from the private file, including the Chat
+login and profile. Deployments require those Secrets and refuse conflicts.
+The two Airflow Connections use analytics schema and loader credentials.
+See [account mapping and adoption](credentials.md).
 
 The config file is local plaintext and remains sensitive despite its file
 permissions and Git ignore rule. Protect the workstation, backups, and editor

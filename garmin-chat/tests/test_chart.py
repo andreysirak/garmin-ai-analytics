@@ -76,6 +76,11 @@ class ChartTest(unittest.TestCase):
 
     def test_cpu_inference_and_persistent_models_with_a_separate_initialization_job(self):
         ollama = self.container("ollama")
+        self.assertEqual(ollama["resources"]["limits"]["memory"], "4608Mi")
+        self.assertEqual(environment(ollama)["OLLAMA_CONTEXT_LENGTH"]["value"], "8192")
+        config = self.resource("ConfigMap")["data"]
+        self.assertEqual(config["OLLAMA_MODEL"], "qwen3:4b-instruct-2507-q4_K_M")
+        self.assertEqual(config["OLLAMA_CONTEXT_LENGTH"], "8192")
         self.assertRegex(ollama["image"], r"^ollama/ollama:\d+\.\d+\.\d+$")
         env = environment(ollama)
         for name in ("OLLAMA_NUM_PARALLEL", "OLLAMA_MAX_LOADED_MODELS", "OLLAMA_MAX_QUEUE"):
@@ -121,6 +126,23 @@ class ChartTest(unittest.TestCase):
                 if container["name"] == "backend":
                     self.assertEqual(environment(container)["GARMIN_CHAT_DB_PASSWORD"]["valueFrom"]
                                      ["secretKeyRef"]["name"], "custom-reader")
+
+    def test_manual_helm_deployment_uses_custom_database_and_secret_keys(self):
+        url = "jdbc:postgresql://custom-db:5432/other"
+        overrides = ["--set-string", f"database.url={url},database.existingSecret=custom-reader",
+                     "--set-string", "database.usernameKey=user,database.passwordKey=pass,database.profileIdKey=id"]
+        result = render(*overrides)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        resources = [item for item in yaml.safe_load_all(result.stdout) if item]
+        config = next(item["data"] for item in resources if item["kind"] == "ConfigMap")
+        self.assertEqual(config["GARMIN_CHAT_DB_URL"], url)
+        backend = next(item for item in resources if item["kind"] == "Deployment"
+                       and item["metadata"]["name"] == "garmin-chat-backend")
+        env = environment(backend["spec"]["template"]["spec"]["containers"][0])
+        for name, key in (("GARMIN_CHAT_DB_USERNAME", "user"), ("GARMIN_CHAT_DB_PASSWORD", "pass"),
+                          ("GARMIN_CHAT_PROFILE_ID", "id")):
+            self.assertEqual(env[name]["valueFrom"]["secretKeyRef"], {"name": "custom-reader", "key": key})
+        self.assertNotEqual(render(*overrides, "--set", "localBootstrap=true").returncode, 0)
 
     def test_wrong_namespace_and_unpinned_image_are_rejected(self):
         for kwargs, overrides in [({"namespace": "default"}, []),
