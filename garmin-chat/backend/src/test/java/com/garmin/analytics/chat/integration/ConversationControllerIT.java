@@ -9,6 +9,7 @@ import static com.garmin.analytics.chat.support.ChatTestSupport.toolCalls;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -16,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.garmin.analytics.chat.controller.ChatExceptionHandler;
 import com.garmin.analytics.chat.controller.ConversationController;
+import com.garmin.analytics.chat.model.HistoryPage;
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload.Movement;
 import com.garmin.analytics.chat.model.summary.GarminDailySummaryPayload.MovementValue;
 import com.garmin.analytics.chat.model.summary.GarminDailySummarySectionRecord;
@@ -42,7 +44,6 @@ class ConversationControllerIT {
 
   private UUID conversation = UUID.randomUUID();
   private static final UUID OWNER = UUID.randomUUID();
-  private static final UUID REQUEST = UUID.randomUUID();
 
   @Test
   void acceptsTheExactQuestionAndReturnsAnswerAndNullDates() throws Exception {
@@ -79,13 +80,25 @@ class ConversationControllerIT {
   }
 
   @Test
-  void rejectsMissingRequestIdBeforeCallingTheService() throws Exception {
+  void rejectsOverlongMessagesBeforeCallingTheService() throws Exception {
     var service = mock(GarminChatService.class);
-    mvc(service).perform(post("/api/conversations/{id}/messages", conversation)
-            .sessionAttr("chatOwner", OWNER).contentType(MediaType.APPLICATION_JSON)
-            .content("{\"message\":\"Steps?\"}"))
+    mvc(service).perform(send("{\"message\":\"" + "x".repeat(8001) + "\"}"))
         .andExpect(status().isBadRequest());
     org.mockito.Mockito.verifyNoInteractions(service);
+  }
+
+  @Test
+  void returnsHistoryWithoutSubmissionState() throws Exception {
+    var service = mock(GarminChatService.class);
+    when(service.history(OWNER, conversation, Long.MAX_VALUE, 20))
+        .thenReturn(new HistoryPage(List.of(), null));
+
+    mvc(service).perform(get("/api/conversations/{id}/messages", conversation)
+            .sessionAttr("chatOwner", OWNER))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.turns").isArray())
+        .andExpect(jsonPath("$.nextBefore").value(org.hamcrest.Matchers.nullValue()))
+        .andExpect(jsonPath("$.busy").doesNotHaveJsonPath());
   }
 
   @Test
@@ -167,13 +180,7 @@ class ConversationControllerIT {
   }
 
   private MockHttpServletRequestBuilder send(String body) {
-    String submission = body;
-    if (body.equals("{}")) {
-      submission = "{\"requestId\":\"" + REQUEST + "\"}";
-    } else if (body.startsWith("{") && body.endsWith("}")) {
-      submission = body.substring(0, body.length() - 1) + ",\"requestId\":\"" + REQUEST + "\"}";
-    }
     return post("/api/conversations/{id}/messages", conversation)
-        .sessionAttr("chatOwner", OWNER).contentType(MediaType.APPLICATION_JSON).content(submission);
+        .sessionAttr("chatOwner", OWNER).contentType(MediaType.APPLICATION_JSON).content(body);
   }
 }

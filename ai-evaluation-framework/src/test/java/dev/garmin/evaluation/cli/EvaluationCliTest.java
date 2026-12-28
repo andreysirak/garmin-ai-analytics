@@ -68,7 +68,6 @@ class EvaluationCliTest {
             assertEquals(36, stub.requests.size());
             var holdout = EvaluationSuite.load().select("holdout", "routing");
             var ids = new java.util.HashSet<String>();
-            var requestIds = new java.util.HashSet<UUID>();
             for (int i = 0; i < 12; i++) {
                 var create = stub.requests.get(i * 3);
                 var send = stub.requests.get(i * 3 + 1);
@@ -81,8 +80,8 @@ class EvaluationCliTest {
                 String id = send.path().split("/")[3];
                 assertTrue(ids.add(id));
                 assertEquals("GARMIN_CHAT_SESSION=" + id, send.cookie());
-                assertEquals(holdout.get(i % 6 / 2).get("question").asText(), send.body().get("message").asText());
-                assertTrue(requestIds.add(UUID.fromString(send.body().get("requestId").asText())));
+                assertEquals(Json.object().put("message", holdout.get(i % 6 / 2).get("question").asText()),
+                        send.body());
                 assertEquals("/api/conversations/" + id, delete.path());
                 assertEquals("DELETE", delete.method());
                 assertEquals(send.cookie(), delete.cookie());

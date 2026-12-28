@@ -381,7 +381,7 @@ class ConversationPostgresIT {
   }
 
   private String body(String question) {
-    return JSON.writeValueAsString(Map.of("message", question, "requestId", UUID.randomUUID()));
+    return JSON.writeValueAsString(Map.of("message", question));
   }
 
   private class Browser {

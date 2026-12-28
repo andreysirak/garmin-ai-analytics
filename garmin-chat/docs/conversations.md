@@ -24,17 +24,16 @@ sessions before switching profiles to avoid carrying prior readings forward.
 | --- | --- |
 | `POST /api/conversations` | 201, new server UUID, title and timestamps |
 | `GET /api/conversations` | 200, owned chats ordered by last change, empty for a fresh browser |
-| `GET /api/conversations/{id}/messages?limit=20&before=123` | 200, chronological `turns`, exclusive `nextBefore` cursor or null; `busy` is always false |
-| `POST /api/conversations/{id}/messages` | 200, final answer. Send JSON with a new UUID `requestId` and nonblank `message` up to 8000 characters |
+| `GET /api/conversations/{id}/messages?limit=20&before=123` | 200, chronological `turns`, exclusive `nextBefore` cursor or null |
+| `POST /api/conversations/{id}/messages` | 200, final answer. Send JSON with a nonblank `message` up to 8000 characters |
 | `DELETE /api/conversations/{id}` | 204, permanently removes the session, events and metadata |
 
 Omit `before` to start at the latest page. Limits are 1–50 turns, default 20.
 Each turn has `sequence`, `question` and a nullable `answer` when no answer was
 recorded. Prepend older pages. New appends cannot shift an existing cursor.
-For compatibility the request still requires `requestId`, but it is not stored
-or used for deduplication. Malformed input returns
-400. A missing or expired owner on a scoped request returns 401. A foreign or
-absent conversation returns 404. Only explicit creation starts a new chat.
+Malformed input returns 400. A missing or expired owner on a scoped request
+returns 401. A foreign or absent conversation returns 404. Only explicit
+creation starts a new chat.
 
 The evaluation CLI uses these same endpoints with a fresh anonymous session
 and conversation for each trial, then deletes the conversation. It must target

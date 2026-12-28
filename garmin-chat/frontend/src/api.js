@@ -19,5 +19,5 @@ export const history = (id, before) =>
 export const sendMessage = (id, message) => request(`/${id}/messages`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ message, requestId: crypto.randomUUID() }),
+  body: JSON.stringify({ message }),
 });

@@ -75,7 +75,7 @@ public class GarminChatServiceImpl implements GarminChatService {
     var earlier = turns.stream().filter(turn -> turn.sequence() < before).toList();
     int start = Math.max(0, earlier.size() - limit);
     return new HistoryPage(earlier.subList(start, earlier.size()),
-        start > 0 ? earlier.get(start).sequence() : null, false);
+        start > 0 ? earlier.get(start).sequence() : null);
   }
 
   @Override

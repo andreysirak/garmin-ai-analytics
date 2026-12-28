@@ -122,7 +122,7 @@ period and record its configuration independently. A successful HTTP exchange
 alone cannot establish tool selection, SQL behavior or factual accuracy.
 
 Each application trial creates a new anonymous browser session and conversation,
-sends one message with a unique request ID, and deletes that conversation. The
+sends one message, and deletes that conversation. The
 recorded HTTP wall time includes all three operations. A cleanup failure is
 recorded as `CleanupException`. If the runner is interrupted, creation cannot
 be confirmed, or deletion fails (for example while inference is still running),

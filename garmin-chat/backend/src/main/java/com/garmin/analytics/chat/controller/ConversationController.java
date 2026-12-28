@@ -9,7 +9,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.util.List;
@@ -88,5 +87,5 @@ public class ConversationController {
     return owner;
   }
 
-  public record Submission(@NotNull UUID requestId, @NotBlank @Size(max = 8000) String message) {}
+  public record Submission(@NotBlank @Size(max = 8000) String message) {}
 }

@@ -58,7 +58,7 @@ export default function Transcript({
     oldHeight.current = 0;
   }, [page, pending]);
 
-  const blocked = loading || !!pending || !page || page.busy || !!sendError;
+  const blocked = loading || !!pending || !page || !!sendError;
   async function submit(event) {
     event.preventDefault();
     if (blocked || !message.trim()) return;
@@ -107,11 +107,10 @@ export default function Transcript({
         ))}
         {pending && !(page?.turns.at(-1)?.question === pending && !page?.turns.at(-1)?.answer)
           && <p className="question"><strong>You</strong>{pending}</p>}
-        {!pending && !page?.busy && page?.turns.length === 0 && <p>No messages yet.</p>}
+        {!pending && page?.turns.length === 0 && <p>No messages yet.</p>}
       </div>
       {pending ? <p role="status">Preparing your answer…</p>
         : loading && <p role="status">Loading history…</p>}
-      {page?.busy && <p>Request pending. Reload history to check its status.</p>}
       {(error || sendError) && <p role="alert">{error || sendError}</p>}
       {sendError && !loading && <p>Reload history before sending again.</p>}
       <form onSubmit={submit}>

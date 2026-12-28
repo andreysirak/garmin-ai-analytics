@@ -25,7 +25,7 @@ public class ChatExceptionHandler {
       MethodArgumentTypeMismatchException.class, HandlerMethodValidationException.class})
   public ProblemDetail invalidRequest(Exception failure) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
-        "Check the message, request ID, conversation ID and pagination parameters.");
+        "Check the message, conversation ID and pagination parameters.");
   }
 
   @ExceptionHandler(ResponseStatusException.class)

@@ -5,7 +5,7 @@ import ChatScreen from './ChatScreen';
 
 const a = { id: 'a', title: 'Steps', updatedAt: '2026-10-01T00:00:00Z' };
 const b = { ...a, id: 'b', title: 'Sleep' };
-const empty = { turns: [], nextBefore: null, busy: false };
+const empty = { turns: [], nextBefore: null };
 const turn = { sequence: 3, question: 'First week?', answer: 'A saved answer' };
 const ok = data => ({ ok: true, json: async () => data });
 const choose = async title => fireEvent.click(await screen.findByText(title));
@@ -28,7 +28,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('creates a chat and submits the exact question once with a unique request ID', async () => {
+it('creates a chat and submits the exact question once', async () => {
   const fetch = start(ok([]), ok(a), ok([a]), ok(empty));
   await screen.findByText(/Start a new chat/);
   await choose('New chat');
@@ -44,9 +44,7 @@ it('creates a chat and submits the exact question once with a unique request ID'
   fireEvent.click(screen.getByText('Send'));
   expect(fetch).toHaveBeenCalledTimes(5);
   expect(fetch.mock.calls[4][0]).toBe('/api/conversations/a/messages');
-  expect(JSON.parse(fetch.mock.calls[4][1].body)).toEqual({
-    message: '  First week?  ', requestId: expect.stringMatching(/^[a-f0-9-]{36}$/),
-  });
+  expect(JSON.parse(fetch.mock.calls[4][1].body)).toEqual({ message: '  First week?  ' });
   pending.resolve(ok({ answer: turn.answer }));
   await screen.findByText(turn.answer);
 });
@@ -93,17 +91,14 @@ it('keeps the transcript on an uncertain send and requires an explicit history c
   const fetch = start(ok([a]), ok({ ...empty, turns: [turn] }));
   await choose('Steps');
   await screen.findByText(turn.answer);
-  fetch.mockRejectedValueOnce(new Error('Network unavailable'))
-    .mockResolvedValueOnce(ok({ ...empty, busy: true })).mockResolvedValueOnce(ok(empty));
+  fetch.mockRejectedValueOnce(new Error('Network unavailable')).mockResolvedValueOnce(ok(empty));
   submit('Again?');
   expect((await screen.findByRole('alert')).textContent).toContain('Network unavailable');
   expect(screen.getByText(turn.answer)).toBeTruthy();
   expect(screen.getByLabelText('Your question').disabled).toBe(true);
   await choose('Reload history');
-  await screen.findByText(/Request pending/);
-  expect(screen.getByText('Delete chat').disabled).toBe(true);
-  await choose('Reload history');
   await screen.findByText('No messages yet.');
+  expect(screen.getByText('Delete chat').disabled).toBe(false);
   expect(fetch.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1);
 });
 

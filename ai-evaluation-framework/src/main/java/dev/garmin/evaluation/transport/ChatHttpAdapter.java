@@ -37,8 +37,7 @@ public record ChatHttpAdapter(LoopbackHttp http) implements TrialRunner.Exchange
         String path = "/api/conversations/" + id;
         JsonNode response;
         try {
-            var submission = Json.object().put("message", request.path("message").asText())
-                    .put("requestId", UUID.randomUUID().toString());
+            var submission = Json.object().put("message", request.path("message").asText());
             var sent = http.exchange("POST", path + "/messages", submission, cookie);
             if (sent.status() != 200 || sent.body() == null) {
                 throw new LoopbackHttp.InvalidResponseException("Expected conversation answer");

@@ -46,8 +46,8 @@ Use `EVAL_STAGE=routing` or `explanation` for one stage and
 Use a dedicated synthetic deployment populated only with invented test
 records. Set its clock, backend revision, model and settings for the experiment
 before the run. For each trial the runner creates a conversation through
-`POST /api/conversations`, sends the question to its messages endpoint with a
-new request ID and its own session cookie, then deletes the conversation.
+`POST /api/conversations`, sends the question to its messages endpoint with its
+own session cookie, then deletes the conversation.
 It has no database or provider connection in this mode.
 
 ```sh
