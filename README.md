@@ -27,6 +27,26 @@ Natural-language routing and answer reliability remain active work items.
 [First demo](https://github.com/andreysirak/garmin-ai-analytics/issues/18) ·
 [Project board](https://github.com/users/andreysirak/projects/2)
 
+## Future vision
+
+An AI-first personal analytics platform. Users create an account and connect
+their own AI provider; their personal assistant then guides them through the
+rest of the setup and helps manage their data.
+
+```mermaid
+flowchart TD
+    A["Create a personal account"] --> B["Connect your AI provider"]
+    B --> C["Meet your personal AI assistant"]
+    C --> D["Connect wearable devices"]
+    D --> E["Connect your database and file storage"]
+    E --> F["Synchronize your data"]
+    F --> G["Explore analytics and AI insights"]
+```
+
+Registration and AI connection use standard UI forms. After that, the
+assistant guides onboarding through authorized application tools, with secure
+forms for credentials. Settings and dashboards remain available alongside chat.
+
 ## Architecture
 
 ![Garmin AI Analytics — High-Level Architecture](docs/images/Garmin%E2%80%93Airflow%20Direct%20Data%20Connection.png)
