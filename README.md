@@ -2,11 +2,14 @@
 
 **Your data. Your insights. Your goals.**
 
-A free, community-driven platform that helps Garmin users better understand their activity, recovery and health trends through data analytics and AI.
+A free, community-driven, open-source platform for personal health, fitness and
+activity analytics powered by AI. Starting with Garmin, the project aims to give
+people control over their data, storage and AI providers.
 
-- **For Garmin users** — understand what your data means, not just see numbers
-- **For developers** — contribute to a real open-source AI and data engineering platform
-- **For personal development** — explore how data and AI can help people pursue measurable goals
+- **For users** — understand your data, not just see numbers.
+- **For developers** — build and improve a real AI and data engineering platform.
+- **For learners** — explore programming and data engineering through practical,
+  project-based contributions.
 
 ## Current status
 
@@ -17,10 +20,10 @@ future goal.
 Daily-summary and sleep ingestion preserve original JSON; both datasets are
 loaded into PostgreSQL. The React chat uses Spring AI tool calling to retrieve
 recorded sleep and daily-summary readings for the local Ollama model.
-Real-model testing still finds routing and
-factual explanation failures; reliable answers remain an active work item.
+Natural-language routing and answer reliability remain active work items.
 
-[Product vision](https://github.com/andreysirak/garmin-ai-analytics/issues/44) ·
+[Platform vision](https://github.com/andreysirak/garmin-ai-analytics/issues/139) ·
+[Garmin product vision](https://github.com/andreysirak/garmin-ai-analytics/issues/44) ·
 [First demo](https://github.com/andreysirak/garmin-ai-analytics/issues/18) ·
 [Project board](https://github.com/users/andreysirak/projects/2)
 
@@ -30,7 +33,7 @@ factual explanation failures; reliable answers remain an active work item.
 
 ### Detailed architecture
 
-The [architecture guide](docs/architecture.md) contains the current Airflow DAG and Garmin Chat workflow. For component-level details, see the [ingestion guide](docs/ingestion-guide.md), [chat documentation](garmin-chat/README.md) and [AI evaluation framework](ai-evaluation-framework/README.md).
+The [architecture guide](docs/architecture.md) contains the current Airflow DAG and Garmin Chat workflow. For component-level details, see the [ingestion guide](docs/ingestion-guide.md) and [chat documentation](garmin-chat/README.md).
 
 > **Open analytical goal:** “Do days with more physical activity tend to be followed by better-quality sleep?” This requires validated overnight sleep data, supported quality indicators, next-night pairing and statistical analysis; longer sleep alone does not establish better quality.
 
@@ -115,17 +118,34 @@ Why these choices? See the decisions on
 Cloud portability guides component boundaries; moving to managed services will
 still require changes to storage, IAM, secrets and execution settings.
 
-## Quality and evaluation
+<a id="quality-and-evaluation"></a>
 
-Code, SQL and model behaviour need different checks. Java/Python and infrastructure
-checks run in GitHub Actions; a separate Airflow smoke workflow is manually
-triggered. Chat verification commands are documented in the
-[chat verification guide](garmin-chat/docs/testing.md#offline-verification) and
-[contribution guide](CONTRIBUTING.md).
+## Quality and verification
 
-### AI evaluation architecture
+Java/Python and infrastructure checks run in GitHub Actions; a separate Airflow
+smoke workflow is manually triggered. See the [chat verification guide](garmin-chat/docs/testing.md#offline-verification)
+and [contribution guide](CONTRIBUTING.md). Offline checks do not establish
+real-model answer quality.
 
-The [independent AI evaluation framework](ai-evaluation-framework/README.md) documents its own [architecture diagram](ai-evaluation-framework/assets/approved-evaluation-architecture.svg), versioned synthetic cases and repeatable checks. The [controlled model evaluation](docs/evaluations/2026-11-19-garmin-chat/README.md) records observed routing and explanation failures. Offline tests do not establish real-model answer quality.
+## Future vision
+
+An AI-first personal analytics platform. Users create an account and connect
+their own AI provider; their personal assistant then guides them through the
+rest of the setup and helps manage their data.
+
+```mermaid
+flowchart TD
+    A["Create a personal account"] --> B["Connect your AI provider"]
+    B --> C["Meet your personal AI assistant"]
+    C --> D["Connect wearable devices"]
+    D --> E["Connect your database and file storage"]
+    E --> F["Synchronize your data"]
+    F --> G["Explore analytics and AI insights"]
+```
+
+Registration and AI connection use standard UI forms. After that, the
+assistant guides onboarding through authorized application tools, with secure
+forms for credentials. Settings and dashboards remain available alongside chat.
 
 <a id="implemented-foundations"></a>
 
@@ -133,21 +153,27 @@ The [independent AI evaluation framework](ai-evaluation-framework/README.md) doc
 
 ## Roadmap
 
-The next steps build on ingestion, JSONB staging and the first chat integration:
+- **Personal accounts** — registration, login, and private chat history.
+- **Wearable integrations** — Garmin first, followed by other smartwatch
+  providers and file imports.
+- **Your own data storage** — connect your personal database and file or object
+  storage.
+- **Your own AI** — choose OpenAI, Claude, Gemini or your own Ollama instance,
+  using your own credentials.
+- **Personal analytics** — dashboards, historical trends, activity and sleep
+  insights based on validated data.
+- **Data synchronization** — manage integrations, run historical backfills,
+  schedule updates and monitor or retry your own Airflow runs from the UI.
+- **Flexible deployment** — self-host the platform or explore a shared community
+  cloud while retaining control of personal data.
+- **Learning Hub** — practical tutorials, exercises and beginner-friendly
+  contributions based on the project and synthetic data.
 
-- Establish repeatable AI regression evaluation and improve natural-language
-  routing and answer reliability ([#74](https://github.com/andreysirak/garmin-ai-analytics/issues/74),
-  [#66](https://github.com/andreysirak/garmin-ai-analytics/issues/66)).
-- Measure and improve chat latency ([#67](https://github.com/andreysirak/garmin-ai-analytics/issues/67)).
-- Extend historical backfill and data-quality checks; normalize staged data
-  into reusable analytical datasets.
-- Add derived processing, overnight sleep analysis and correctly aligned
-  activity/sleep statistics.
-- Build automated insights and recommendations grounded in validated analytics.
+These are planned capabilities. Shared cloud access requires validation of
+provider terms and privacy requirements.
 
-Future processing includes Apache Beam. Public access and multi-user capabilities
-remain future work. See the [project board](https://github.com/users/andreysirak/projects/2)
-for tracked investigations and tasks.
+[Platform vision #139](https://github.com/andreysirak/garmin-ai-analytics/issues/139) ·
+[Project board](https://github.com/users/andreysirak/projects/2)
 
 ## Documentation
 
@@ -161,6 +187,16 @@ Interested in Java, Python, Airflow, Kubernetes, or data engineering? Contributi
 
 ## Project philosophy
 
-Build incrementally, with clear component boundaries, testable business logic, data integrity, and operational reliability. Add infrastructure only where it serves a practical need.
+**Build together. Own your data. Analyze privately.**
 
-This is an independent learning and portfolio project, **not a medical diagnosis or treatment service**.
+- **Open source:** share code and knowledge, not personal health data.
+- **Data ownership:** keep personal data and credentials under the user's control;
+  support independent storage, databases and AI providers as the project evolves.
+- **Learning by contributing:** connect practical learning materials to real code,
+  synthetic datasets and focused contribution opportunities.
+- **Incremental engineering:** prioritize clear component boundaries, testable
+  business logic, data integrity and operational reliability. Add infrastructure
+  only where it serves a practical need.
+
+This is an independent, non-commercial community and learning project,
+**not a medical diagnosis or treatment service**.
