@@ -133,22 +133,27 @@ real-model answer quality.
 
 ## Roadmap
 
-| Capability | Current | Planned |
-| --- | --- | --- |
-| Data integration | Garmin Personal API (daily summary and sleep) | Multiple wearable providers, file imports and historical backfill |
-| Orchestration | Apache Airflow batch pipelines | User-specific scheduling, synchronization and status tracking |
-| Storage | Host-backed JSON archives and PostgreSQL | User-owned file/object storage and database connections |
-| Data processing | JSONB staging and parameterized SQL | Validated, normalized analytics, Apache Beam and derived metrics |
-| AI | Spring AI + local Ollama (Qwen3) | Reliable insights; user-selected AI model and credentials (OpenAI, Claude, Gemini, Ollama) |
-| User interface | React AI Chat | Analytics dashboards, integration settings and sync management |
-| Identity and privacy | Session management | Registration, authentication and isolated personal workspaces |
-| Deployment | Local Kubernetes | Self-hosted options and a potential community cloud |
-| Learning | Project docs and synthetic-data setup | Project-based learning guides, hands-on exercises and beginner-friendly issues |
+- **Personal accounts** — registration, login, and private chat history.
+- **Wearable integrations** — Garmin first, followed by other smartwatch
+  providers and file imports.
+- **Your own data storage** — connect your personal database and file or object
+  storage.
+- **Your own AI** — choose OpenAI, Claude, Gemini or your own Ollama instance,
+  using your own credentials.
+- **Personal analytics** — dashboards, historical trends, activity and sleep
+  insights based on validated data.
+- **Data synchronization** — manage integrations, run historical backfills,
+  schedule updates and monitor or retry your own Airflow runs from the UI.
+- **Flexible deployment** — self-host the platform or explore a shared community
+  cloud while retaining control of personal data.
+- **Learning Hub** — practical tutorials, exercises and beginner-friendly
+  contributions based on the project and synthetic data.
 
-The next priority is a reliable core product with personal user identity and
-integrations. Shared cloud access is subject to provider terms and privacy
-requirements. See [platform vision #139](https://github.com/andreysirak/garmin-ai-analytics/issues/139)
-and the [project board](https://github.com/users/andreysirak/projects/2) for details.
+These are planned capabilities. Shared cloud access requires validation of
+provider terms and privacy requirements.
+
+[Platform vision #139](https://github.com/andreysirak/garmin-ai-analytics/issues/139) ·
+[Project board](https://github.com/users/andreysirak/projects/2)
 
 ## Documentation
 
